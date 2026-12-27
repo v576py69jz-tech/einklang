@@ -1,0 +1,180 @@
+/* Das Stück im Speicher.
+   Zeiten in Ticks, 960 je Viertel. Ein Takt hat je Notensystem Stimmen, eine Stimme ist eine Folge von Ereignissen:
+   { typ: 0 Ganze … 5 Zweiunddreißigstel, p: Punkte, tu: [3, 2] bei Triolen, n: [[Stufe 0–6, Vorzeichen, Oktave, gebunden]], t: Liedtext, tr: Silbe geht weiter, leer: unsichtbar mit d } */
+export const PPQ = 960;
+const HALB = [0, 2, 4, 5, 7, 9, 11], QUINT = [0, 2, 4, -1, 1, 3, 5], STUFE_AUS = [3, 0, 4, 1, 5, 2, 6], NAMEN = 'CDEFGAB';
+export const midi = n => (n[2] + 1) * 12 + HALB[n[0]] + n[1];
+export const dauer = e => e.leer ? e.d : Math.round((3840 >> e.typ) * (e.p === 2 ? 1.75 : e.p === 1 ? 1.5 : 1) * (e.tu ? e.tu[1] / e.tu[0] : 1));
+export const soll = t => 3840 * t.zeit[0] / t.zeit[1];
+export const summe = st => st.reduce((s, e) => s + dauer(e), 0);
+export const laenge = t => Math.max(0, ...t.sys.flatMap(s => s.st.map(summe))) || soll(t);
+/* Ein Takt geht nicht auf, wenn eine Stimme mehr oder weniger Zeit füllt, als die Taktart sagt. Auftakt und Schlusstakt dürfen kürzer sein. */
+export function schief(s, i) {
+  const t = s.takte[i], voll = soll(t), rand = i === 0 || i === s.takte.length - 1 || t.zu || t.auf || s.takte[i - 1]?.zu, l = laenge(t);
+  return t.sys.some(y => y.st.some(v => { const d = summe(v); return d > voll + 2 || (d < voll - 2 && d > 0 && (y.st.length === 1 || y.st[0] === v) && !(rand && Math.abs(d - l) < 3)); }));
+}
+export const systeme = s => s.teile.flatMap((t, i) => Array.from({ length: t.sys }, (_, k) => ({ teil: i, k })));
+
+/* ---------- Transponieren über den Quintenzirkel, damit Vorzeichen richtig heißen ---------- */
+export function neueTonart(f, um) { let q = (((f + 7 * um) % 12) + 12) % 12; if (q > 6) q -= 12; if (um === 0) q = f; return q; }
+export function verschiebe(n, df, um) {
+  if (!um) return n; const l = QUINT[n[0]] + 7 * n[1] + df + 1, stufe = STUFE_AUS[((l % 7) + 7) % 7], alt = Math.floor(l / 7), ziel = midi(n) + um;
+  return [stufe, alt, Math.round((ziel - alt - HALB[stufe]) / 12) - 1, n[3]];
+}
+export function transponiert(s, um) {
+  if (!um) return s;
+  return { ...s, takte: s.takte.map(t => { const f = neueTonart(t.tonart, um), df = f - t.tonart; return { ...t, tonart: f, sys: t.sys.map(y => ({ ...y, st: y.st.map(v => v.map(e => e.n?.length ? { ...e, n: e.n.map(n => verschiebe(n, df, um)) } : e)) })) }; }) };
+}
+const DUR = ['Ces', 'Ges', 'Des', 'As', 'Es', 'B', 'F', 'C', 'G', 'D', 'A', 'E', 'H', 'Fis', 'Cis'], MOLL = ['as', 'es', 'b', 'f', 'c', 'g', 'd', 'a', 'e', 'h', 'fis', 'cis', 'gis', 'dis', 'ais'];
+export const tonartName = (f, moll) => moll ? MOLL[f + 7] + '-Moll' : DUR[f + 7] + '-Dur';
+
+/* ---------- Ablauf mit Wiederholungen und Klammern ---------- */
+export function ablauf(s) {
+  const aus = []; let i = 0, anfang = 0, runde = 1, tick = 0, schutz = 0; const N = s.takte.length;
+  while (i < N && schutz++ < N * 8) {
+    const t = s.takte[i]; if (t.auf && anfang !== i) { anfang = i; runde = 1; }
+    if (t.volta && !t.volta.includes(runde)) { i++; continue; }
+    const l = laenge(t); aus.push({ takt: i, t: tick, l }); tick += l;
+    const mehr = t.volta ? s.takte.slice(i + 1).some((x, k, a) => x.volta && a.slice(0, k).every(y => y.volta) && Math.max(...x.volta) > runde) || Math.max(...t.volta) > runde : runde < 2;
+    if (t.zu && mehr) { runde++; i = anfang; } else { if (t.zu) { anfang = i + 1; runde = 1; } i++; }
+  }
+  return { folge: aus, ende: tick };
+}
+/* Alle klingenden Noten: { t, d, m, teil, wo } – wo zeigt auf das gedruckte Zeichen. Gebundene Noten werden eine lange. */
+export function klingend(s) {
+  const { folge, ende } = ablauf(s), sys = systeme(s), aus = [], offen = new Map();
+  for (const f of folge) s.takte[f.takt].sys.forEach((y, si) => y.st.forEach((v, vi) => {
+    let t = f.t; v.forEach((e, ei) => {
+      const d = dauer(e); for (const n of e.n || []) {
+        const m = midi(n) + (s.teile[sys[si].teil].trans || 0), k = si + ':' + m, alt = offen.get(k), wo = [f.takt, si, vi, ei].join('.');
+        if (alt && Math.abs(alt.t + alt.d - t) < 3) { alt.d += d; alt.orte.push({ t, d, wo }); if (!n[3]) offen.delete(k); }
+        else { const x = { t, d, m, teil: sys[si].teil, st: !!e.st, orte: [{ t, d, wo }] }; aus.push(x); if (n[3]) offen.set(k, x); else offen.delete(k); }
+      } t += d;
+    });
+  }));
+  aus.sort((a, b) => a.t - b.t || a.m - b.m); return { noten: aus, folge, ende };
+}
+
+/* ---------- Kurzschrift: so schreibt Claude ab, was auf dem Foto steht ---------- */
+const TYPEN = 'whqest';
+export function stimmeAusText(text) {
+  const aus = [], fehler = [];
+  for (const wort of text.trim().split(/\s+/)) {
+    if (!wort) continue; const m = /^([^:]+):([whqest])(\.{0,2})(3?)(\*?)(~?)(?:=(.+))?$/.exec(wort); if (!m) { fehler.push(wort); continue; }
+    const e = { typ: TYPEN.indexOf(m[2]), n: [] }; if (m[3]) e.p = m[3].length; if (m[4]) e.tu = [3, 2]; if (m[5]) e.fe = 1;
+    if (!/^r$/i.test(m[1])) for (const h of m[1].split('+')) { const q = /^([A-Ga-g])(##|bb|#|b)?(\d)(~?)$/.exec(h); if (!q) { fehler.push(h); continue; } const n = [NAMEN.indexOf(q[1].toUpperCase()), { '##': 2, bb: -2, '#': 1, b: -1 }[q[2]] || 0, +q[3]]; if (m[6] || q[4]) n[3] = 1; e.n.push(n); }
+    if (m[7]) { const x = m[7].replace(/_/g, ' '); e.tr = /-$/.test(x); e.t = [x.replace(/-$/, '')]; } aus.push(e);
+  }
+  return { st: aus, fehler };
+}
+export function ausKurz(o) {
+  if (!o || !Array.isArray(o.systeme) || !o.systeme.length) throw new Error('keine Noten');
+  const teile = [], fehler = [], N = Math.max(...o.systeme.map(y => y.takte?.length || 0)); if (!N) throw new Error('keine Noten');
+  for (const y of o.systeme) { const name = String(y.teil || 'Stimme').slice(0, 40), l = teile.at(-1); if (l && l.name === name && l.sys < 3) l.sys++; else teile.push({ name, sys: 1 }); }
+  let zeit = lesZeit(o.zeit) || [4, 4], tonart = klemm(o.tonart | 0, -7, 7); const takte = [];
+  for (let i = 0; i < N; i++) {
+    const t = { zeit, tonart, sys: [] };
+    o.systeme.forEach(y => {
+      let roh = String(y.takte[i] ?? '');
+      roh = roh.replace(/(^|\s)(T\d+\/\d+|K-?\d|\|:|:\||V[\d,]+)(?=\s|$)/g, (_, a, x) => { if (x[0] === 'T') t.zeit = zeit = lesZeit(x.slice(1)) || zeit; else if (x[0] === 'K') t.tonart = tonart = klemm(+x.slice(1), -7, 7); else if (x === '|:') t.auf = 1; else if (x === ':|') t.zu = 1; else t.volta = x.slice(1).split(',').map(Number).filter(Boolean); return ' '; });
+      t.sys.push({ schl: /^(G|F|C3|C4|G8)$/.test(y.schluessel) ? y.schluessel : 'G', st: roh.split('//').map(v => { const r = stimmeAusText(v); fehler.push(...r.fehler); return r.st; }).filter((v, k) => v.length || !k) });
+    }); takte.push(t);
+  }
+  const s = { titel: String(o.titel || 'Ohne Titel').slice(0, 120), von: String(o.von || '').slice(0, 120), bpm: klemm(+o.bpm || 96, 20, 330), teile, takte }; fuellePausen(s); return { stueck: s, fehler };
+}
+const klemm = (x, a, b) => Math.min(b, Math.max(a, x));
+function lesZeit(x) { const m = /^(\d+)\/(\d+)$/.exec(x || ''); return m && +m[1] && [1, 2, 4, 8, 16, 32].includes(+m[2]) ? [+m[1], +m[2]] : null; }
+/* Leere Takte bekommen eine ganze Taktpause */
+function fuellePausen(s) { for (const t of s.takte) { const l = laenge(t); for (const y of t.sys) { if (!y.st.length) y.st = [[]]; if (!y.st[0].length) y.st[0] = [{ leer: 1, ganz: 1, d: l, n: [] }]; } } }
+/* Mehrere fotografierte Seiten hintereinander */
+export function anhaengen(a, b) {
+  const n = systeme(a).length, m = systeme(b).length;
+  for (const t of b.takte) { const l = laenge(t), k = { ...t, sys: t.sys.slice(0, n) }; for (let i = m; i < n; i++) k.sys.push({ schl: a.takte.at(-1).sys[i].schl, st: [[{ leer: 1, ganz: 1, d: l, n: [] }]] }); a.takte.push(k); }
+  return m === n;
+}
+
+/* ---------- MusicXML lesen ---------- */
+const TN = ['whole', 'half', 'quarter', 'eighth', '16th', '32nd', '64th'], KLANG_AUS = [[/sopran|alt\b|tenor|bari|chor|voice|stimme|gesang|sing|vocal/i, 'chora'], [/violin|geige/i, 'geige'], [/viola|bratsche/i, 'bratsche'], [/cello/i, 'cello'], [/kontrab|contrab|double bass/i, 'kontrabass'], [/^bass?$|bass\b/i, 'chora'], [/orgel|organ/i, 'orgel'], [/fl(ö|oe)te|flute/i, 'querfloete'], [/recorder|blockfl/i, 'blockfloete'], [/klarin|clarin/i, 'klarinette'], [/oboe/i, 'oboe'], [/fagott|bassoon/i, 'fagott'], [/trompet|trumpet/i, 'trompete'], [/posaune|trombone/i, 'posaune'], [/horn/i, 'horn'], [/tuba/i, 'tuba'], [/alt.?sax/i, 'altsax'], [/sax/i, 'tenorsax'], [/gitarr|guitar/i, 'gitarre'], [/harfe|harp/i, 'harfe'], [/string|streich/i, 'streicher'], [/cemb|harpsi/i, 'cembalo']];
+export function klangFuer(name) { if (/alt.?sax/i.test(name)) return 'altsax'; if (/blockfl/i.test(name)) return 'blockfloete'; return KLANG_AUS.find(([r]) => r.test(name))?.[1] || 'klavier'; }
+export function ausXML(text, name = '') {
+  const doc = new DOMParser().parseFromString(text, 'application/xml'); if (doc.querySelector('parsererror')) throw new Error('Die Datei ist beschädigt.');
+  const wurzel = doc.documentElement; if (wurzel.nodeName !== 'score-partwise') throw new Error(wurzel.nodeName === 'score-timewise' ? 'Diese MusicXML-Art (timewise) geht noch nicht.' : 'Das ist keine MusicXML-Datei.');
+  const q = (e, s) => e.querySelector(s)?.textContent.trim() || '', s = { titel: q(doc, 'work > work-title') || q(doc, 'movement-title') || name.replace(/\.[^.]+$/, '') || 'Ohne Titel', von: q(doc, 'identification > creator[type=composer]') || q(doc, 'identification > creator'), bpm: 0, teile: [], takte: [] }, weg = { vorschlag: 0 };
+  const namen = Object.fromEntries([...doc.querySelectorAll('part-list > score-part')].map(p => [p.id, q(p, 'part-name')]));
+  [...doc.querySelectorAll('score-partwise > part')].forEach((part, pi) => {
+    const ms = [...part.children].filter(e => e.nodeName === 'measure'), anz = Math.max(1, ...ms.map(m => +q(m, 'attributes > staves') || 1)), teil = { name: namen[part.id] || 'Stimme ' + (pi + 1), sys: anz }, erstes = s.teile.reduce((a, t) => a + t.sys, 0); s.teile.push(teil);
+    let div = 1, zeit = [4, 4], tonart = 0, schl = Array(anz).fill('G');
+    ms.forEach((m, mi) => {
+      const t = s.takte[mi] ||= { zeit, tonart, sys: [] }, neu = [...schl]; let jetzt = 0, ende = 0, letzte = null; const stimmen = Array.from({ length: anz }, () => new Map());
+      for (const e of m.children) {
+        if (e.nodeName === 'attributes') {
+          div = +q(e, 'divisions') || div; const f = e.querySelector('key > fifths'), b = q(e, 'time > beats'); if (f) { const tr = +q(e, 'transpose > chromatic') || teil.trans || 0; tonart = +f.textContent || 0; if (!teil.trans || !pi) t.tonart = tonart; void tr; } if (b) { zeit = [b.split('+').reduce((a, x) => a + +x, 0) || 4, +q(e, 'time > beat-type') || 4]; t.zeit = zeit; }
+          const tr = e.querySelector('transpose'); if (tr) teil.trans = (+q(tr, 'chromatic') || 0) + 12 * (+q(tr, 'octave-change') || 0);
+          for (const c of e.querySelectorAll('clef')) { const nr = (+c.getAttribute('number') || 1) - 1, z = q(c, 'sign'), l = q(c, 'line'), o = q(c, 'clef-octave-change'), w = z === 'F' ? 'F' : z === 'C' ? (l === '4' ? 'C4' : 'C3') : o === '-1' ? 'G8' : 'G'; if (nr < anz) { schl[nr] = w; if (jetzt === 0) neu[nr] = w; } }
+        } else if (e.nodeName === 'backup') jetzt -= +q(e, 'duration') / div * PPQ; else if (e.nodeName === 'forward') jetzt += +q(e, 'duration') / div * PPQ;
+        else if (e.nodeName === 'direction' || e.nodeName === 'sound') { const b = +(e.getAttribute('tempo') || e.querySelector('sound[tempo]')?.getAttribute('tempo')); if (b && !s.bpm) s.bpm = b; }
+        else if (e.nodeName === 'barline') { const w = e.querySelector('repeat')?.getAttribute('direction'), v = e.querySelector('ending'); if (w === 'forward') t.auf = 1; if (w === 'backward') t.zu = 1; if (v) { const z = (v.getAttribute('number') || '').match(/\d+/g)?.map(Number); if (z && v.getAttribute('type') === 'start') s.klammer = z; if (s.klammer) t.volta = s.klammer; if (v.getAttribute('type') !== 'start') s.klammer = null; } }
+        else if (e.nodeName === 'note') {
+          if (e.querySelector('grace')) { weg.vorschlag++; continue; } if (e.querySelector('cue')) continue;
+          const chord = !!e.querySelector('chord'), p = e.querySelector('pitch'), d = +q(e, 'duration') / div * PPQ, sy = klemm((+q(e, 'staff') || 1) - 1, 0, anz - 1), vo = q(e, 'voice') || '1', n = p ? [NAMEN.indexOf(q(p, 'step')), Math.round(+q(p, 'alter')) || 0, +q(p, 'octave')] : null; if (n && e.querySelector('tie[type=start]')) n[3] = 1;
+          if (chord && letzte) { if (n) letzte.n.push(n); continue; }
+          let typ = TN.indexOf(q(e, 'type')); const ev = { typ, n: n ? [n] : [] }, punkte = e.querySelectorAll('dot').length; if (punkte) ev.p = Math.min(2, punkte); const tm = e.querySelector('time-modification'); if (tm) ev.tu = [+q(tm, 'actual-notes') || 3, +q(tm, 'normal-notes') || 2];
+          if (typ < 0) { if (!n) Object.assign(ev, { leer: 1, ganz: 1, d: Math.round(d) }); else ev.typ = klemm(Math.round(Math.log2(3840 / d)), 0, 6); }
+          if (e.querySelector('rest[measure=yes]')) Object.assign(ev, { leer: 1, ganz: 1, d: Math.round(d) }); if (!n && e.getAttribute('print-object') === 'no') Object.assign(ev, { leer: 1, ganz: 0, d: Math.round(d) });
+          if (e.querySelector('unpitched')) Object.assign(ev, { leer: 1, d: Math.round(d) }); if (e.querySelector('fermata')) ev.fe = 1; if (e.querySelector('staccato')) ev.st = 1;
+          const ly = [...e.children].filter(x => x.nodeName === 'lyric'); if (ly.length) { ev.t = ly.slice(0, 4).map(x => [...x.children].filter(y => y.nodeName === 'text').map(y => y.textContent).join(' ')); ev.tr = /begin|middle/.test(q(ly[0], 'syllabic')); }
+          const k = stimmen[sy]; if (!k.has(vo)) k.set(vo, []); k.get(vo).push({ t: Math.round(jetzt), d: Math.round(d), ev }); letzte = ev; jetzt += d; ende = Math.max(ende, jetzt);
+        }
+      }
+      if (s.klammer && !t.volta) t.volta = s.klammer;
+      stimmen.forEach((k, i) => { t.sys[erstes + i] = { schl: neu[i], st: [...k.values()].map(liste => { let wo = 0; const v = []; for (const x of liste) { if (x.t > wo + 2) v.push({ leer: 1, d: x.t - wo, n: [] }); v.push(x.ev); wo = Math.max(wo, x.t) + dauer(x.ev); } return v; }) }; });
+    });
+  });
+  delete s.klammer; if (!s.takte.length) throw new Error('In der Datei stehen keine Noten.');
+  const n = s.teile.reduce((a, t) => a + t.sys, 0); for (const t of s.takte) for (let i = 0; i < n; i++) t.sys[i] ||= { schl: 'G', st: [[]] };
+  s.bpm = klemm(Math.round(s.bpm || 96), 20, 330); fuellePausen(s); return { stueck: s, weg };
+}
+/* MXL ist ein ZIP mit der MusicXML darin */
+export async function ausMXL(puffer) {
+  const v = new DataView(puffer), u = new Uint8Array(puffer); let e = u.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--; if (e < 0) throw new Error('Die Datei ist beschädigt.');
+  let o = v.getUint32(e + 16, true); const akten = {};
+  for (let i = v.getUint16(e + 10, true); i--;) { const nl = v.getUint16(o + 28, true), name = new TextDecoder().decode(u.subarray(o + 46, o + 46 + nl)); akten[name] = { art: v.getUint16(o + 10, true), n: v.getUint32(o + 20, true), wo: v.getUint32(o + 42, true) }; o += 46 + nl + v.getUint16(o + 30, true) + v.getUint16(o + 32, true); }
+  const hole = async name => { const a = akten[name], b = a.wo + 30 + v.getUint16(a.wo + 26, true) + v.getUint16(a.wo + 28, true), roh = u.subarray(b, b + a.n); return new TextDecoder().decode(a.art ? await new Response(new Blob([roh]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer() : roh); };
+  let ziel = akten['META-INF/container.xml'] && /full-path="([^"]+)"/.exec(await hole('META-INF/container.xml'))?.[1]; if (!akten[ziel]) ziel = Object.keys(akten).find(n => /\.(musicxml|xml)$/i.test(n) && !n.startsWith('META-INF')); if (!ziel) throw new Error('In der Datei stehen keine Noten.');
+  return hole(ziel);
+}
+
+/* ---------- Schreiben: MusicXML und MIDI ---------- */
+const x = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+export function alsXML(s) {
+  let vor = 0; const teile = s.teile.map((p, pi) => {
+    const a = vor; vor += p.sys; const gebunden = new Set(); let zeit = '', ton = null, schl = '';
+    return `<part id="P${pi + 1}">` + s.takte.map((t, mi) => {
+      let o = `<measure number="${mi + 1}">`; const z = t.zeit.join('/'), sch = t.sys.slice(a, a + p.sys).map(y => y.schl).join(), att = [];
+      if (!mi) att.push(`<divisions>${PPQ}</divisions>`); if (t.tonart !== ton) att.push(`<key><fifths>${t.tonart}</fifths></key>`); if (z !== zeit) att.push(`<time><beats>${t.zeit[0]}</beats><beat-type>${t.zeit[1]}</beat-type></time>`); if (!mi && p.sys > 1) att.push(`<staves>${p.sys}</staves>`);
+      if (sch !== schl) sch.split(',').forEach((c, i) => att.push(`<clef number="${i + 1}"><sign>${c[0]}</sign><line>${{ G: 2, G8: 2, F: 4, C3: 3, C4: 4 }[c]}</line>${c === 'G8' ? '<clef-octave-change>-1</clef-octave-change>' : ''}</clef>`)); if (!mi && p.trans) att.push(`<transpose><chromatic>${p.trans % 12}</chromatic><octave-change>${Math.trunc(p.trans / 12)}</octave-change></transpose>`);
+      zeit = z; ton = t.tonart; schl = sch;
+      if (t.auf || t.volta && s.takte[mi - 1]?.volta !== t.volta && String(s.takte[mi - 1]?.volta) !== String(t.volta)) o += `<barline location="left">${t.volta ? `<ending number="${t.volta}" type="start"/>` : ''}${t.auf ? '<repeat direction="forward"/>' : ''}</barline>`;
+      if (att.length) o += `<attributes>${att.join('')}</attributes>`; if (!mi && !pi) o += `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${s.bpm}</per-minute></metronome></direction-type><sound tempo="${s.bpm}"/></direction>`;
+      let zurueck = 0; t.sys.slice(a, a + p.sys).forEach((y, si) => y.st.forEach((v, vi) => {
+        if (zurueck) o += `<backup><duration>${zurueck}</duration></backup>`; zurueck = 0;
+        for (const e of v) {
+          const d = dauer(e); zurueck += d; const fuss = `<voice>${si * 4 + vi + 1}</voice>`, sys = p.sys > 1 ? `<staff>${si + 1}</staff>` : '';
+          if (e.leer) { o += e.ganz ? `<note><rest measure="yes"/><duration>${d}</duration>${fuss}${sys}</note>` : `<forward><duration>${d}</duration></forward>`; continue; }
+          const art = `<type>${TN[e.typ]}</type>${'<dot/>'.repeat(e.p || 0)}`, tm = e.tu ? `<time-modification><actual-notes>${e.tu[0]}</actual-notes><normal-notes>${e.tu[1]}</normal-notes></time-modification>` : '', zus = (e.fe ? '<fermata/>' : '') + (e.st ? '<articulations><staccato/></articulations>' : '');
+          if (!e.n.length) { o += `<note><rest/><duration>${d}</duration>${fuss}${art}${tm}${sys}</note>`; continue; }
+          e.n.forEach((n, i) => { const k = si + ':' + midi(n), ab = gebunden.has(k), an = n[3]; if (an) gebunden.add(k); else gebunden.delete(k); const ties = (ab ? '<tie type="stop"/>' : '') + (an ? '<tie type="start"/>' : '');
+            o += `<note>${i ? '<chord/>' : ''}<pitch><step>${NAMEN[n[0]]}</step>${n[1] ? `<alter>${n[1]}</alter>` : ''}<octave>${n[2]}</octave></pitch><duration>${d}</duration>${ties}${fuss}${art}${tm}${sys}${ties || zus && !i ? `<notations>${ties.replace(/<tie /g, '<tied ')}${i ? '' : zus}</notations>` : ''}${!i && e.t ? e.t.map((w, k) => w ? `<lyric number="${k + 1}"><syllabic>${e.tr ? 'begin' : 'single'}</syllabic><text>${x(w)}</text></lyric>` : '').join('') : ''}</note>`; });
+        }
+      })); if (t.zu || t.volta && String(s.takte[mi + 1]?.volta) !== String(t.volta) || mi === s.takte.length - 1) o += `<barline location="right">${t.zu || mi === s.takte.length - 1 ? '<bar-style>light-heavy</bar-style>' : ''}${t.volta && String(s.takte[mi + 1]?.volta) !== String(t.volta) ? `<ending number="${t.volta}" type="stop"/>` : ''}${t.zu ? '<repeat direction="backward"/>' : ''}</barline>`;
+      return o + '</measure>';
+    }).join('\n') + '</part>';
+  });
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n<score-partwise version="4.0"><work><work-title>${x(s.titel)}</work-title></work><identification>${s.von ? `<creator type="composer">${x(s.von)}</creator>` : ''}<encoding><software>Einklang</software></encoding></identification><part-list>${s.teile.map((p, i) => `<score-part id="P${i + 1}"><part-name>${x(p.name)}</part-name></score-part>`).join('')}</part-list>\n${teile.join('\n')}</score-partwise>`;
+}
+export function alsMIDI(s, { noten, ende }, bpm, gm, laut = () => 1) {
+  const vlq = n => { const b = [n & 127]; while (n >>= 7) b.unshift(n & 127 | 128); return b; }, spur = ev => { ev.sort((a, b) => a[0] - b[0] || a[2] - b[2]); const b = []; let t = 0; for (const [w, d] of ev) { b.push(...vlq(w - t), ...d); t = w; } b.push(0, 255, 47, 0); return [77, 84, 114, 107, b.length >>> 24, b.length >> 16 & 255, b.length >> 8 & 255, b.length & 255, ...b]; };
+  const u = Math.round(6e7 / bpm), enc = t => [...new TextEncoder().encode(t)].slice(0, 100), name = t => { const b = enc(t); return [255, 3, b.length, ...b]; }, z = s.takte[0].zeit, spuren = [spur([[0, name(s.titel), 0], [0, [255, 81, 3, u >> 16 & 255, u >> 8 & 255, u & 255], 0], [0, [255, 88, 4, z[0], Math.log2(z[1]), 24, 8], 0], [Math.round(ende), [255, 1, 0], 3]])];
+  s.teile.forEach((p, i) => { const k = i % 15 + (i % 15 >= 9 ? 1 : 0), ev = [[0, name(p.name), 0], [0, [192 | k, gm(p.klang)], 0]]; if (laut(i) > 0) for (const n of noten) if (n.teil === i) ev.push([Math.round(n.t), [144 | k, n.m, Math.max(1, Math.round(90 * laut(i)))], 2], [Math.round(n.t + n.d * .97), [128 | k, n.m, 0], 1]); spuren.push(spur(ev)); });
+  return new Uint8Array([77, 84, 104, 100, 0, 0, 0, 6, 0, 1, 0, spuren.length, PPQ >> 8, PPQ & 255, ...spuren.flat()]);
+}

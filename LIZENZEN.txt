@@ -1,0 +1,11 @@
+Einklang, fremde Bestandteile
+
+Instrumentklaenge (klang/): aus TimGM6mb.sf2, (C) 2004 Tim Brechbill, 2010 David Bolton, GNU GPL Version 2.
+Veraendert: einzelne Aufnahmen herausgeschnitten und nachgestimmt. https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+Notenzeichen (zeichen.js): Umrisse aus FreeSerif, GNU FreeFont, GPL 3 mit Schriftausnahme.
+PDF.js (fremd/pdf): Mozilla, Apache 2.0, siehe LICENSE.txt dort.
+lamejs (fremd/lame.min.js): LGPL.
+Jost und Inter (schrift/): SIL Open Font License 1.1, Texte liegen daneben.
+Lesemodell (lesemodell/): copisteria von KobiMusic, Apache 2.0, in der JavaScript-Fassung von MusicOCR (MIT) und Bruno Menon (Apache 2.0). Hinweise und Aenderungen in lesemodell/NOTICE.txt.
+Modelle copista-2m, copista-28m (KobiMusic) und DocAligner (DocsaidLab), Apache 2.0, werden von Hugging Face geladen.
+ONNX Runtime Web 1.24.3 (fremd/ort): Microsoft, MIT, eine Stelle fuer iPhone-Speicher angepasst.

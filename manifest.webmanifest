@@ -1,0 +1,23 @@
+{
+  "name": "Einklang",
+  "short_name": "Einklang",
+  "description": "Notenblatt fotografieren, abspielen und Stimmen üben.",
+  "lang": "de",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#48342A",
+  "theme_color": "#48342A",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
