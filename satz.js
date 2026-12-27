@@ -79,7 +79,7 @@ export function setze(s, { breite, zoom = .8, namen = true, hoch: SEITE = Infini
       if (m.t.zu) g += punkte(m.r - 11); if (m.t.auf) g += punkte(m.nx - 2);
       let vx = m.x; const anfang = m === zl.m[0];
       oben.forEach((t, si) => {
-        const sch = m.t.sys[si].schl; let x = vx + 5; if (anfang || m.schlNeu) { const n = sch[0]; g += zeig(n, x + (n === 'F' ? -3 : n === 'G' ? -6 : 0), t + 39 + (sch === 'C4' ? -10 : 0)); if (sch === 'G8') g += `<text class="kl" x="${r(x + 10)}" y="${r(t + 67)}">8</text>`; x += anfang ? 28 : 26; }
+        const sch = m.t.sys[si].schl; let x = vx + 5; if (anfang || m.schlNeu) { const n = sch[0]; g += zeig(n, x + (n === 'F' ? -3 : n === 'G' ? -6 : 0), t + 39 + (sch === 'C4' ? -10 : 0)); if (sch === 'G8') g += `<text class="g8" x="${r(x + 8.5)}" y="${r(t + 66)}">8</text>`; x += anfang ? 28 : 26; }
         if (anfang || m.tonNeu) { const f = m.t.tonart, alt = !anfang && !f ? s.takte[m.mi - 1].tonart : 0, n = f || alt; for (let k = 0; k < Math.abs(n); k++) { const q = (n > 0 ? KREUZ : BE)[k] + SCHUB[sch] + (sch === 'C4' && n > 0 && KREUZ[k] > 7 ? -7 : 0), py = t + 40 - q * 5; const z = alt ? 'n' : n > 0 ? 'x' : 'b'; g += zeig(z, x - 1.5, py + HV[z], VS); x += 9.5; } if (n) x += 5; }
         if (m.zeitNeu) g += `<text class="zs" x="${r(x + 8)}" y="${r(t + 19.4)}">${m.t.zeit[0]}</text><text class="zs" x="${r(x + 8)}" y="${r(t + 39.4)}">${m.t.zeit[1]}</text>`;
         if (zeigNamen && anfang && !sys[si].k) g += `<text class="nm" x="${LINKS + 1}" y="${r(t + hoch[si] + 12)}">${esc(s.teile[sys[si].teil].name)}</text>`;
@@ -93,11 +93,11 @@ export function setze(s, { breite, zoom = .8, namen = true, hoch: SEITE = Infini
           let h = `<g class="n${e.noten.length ? '' : ' p'}" data-e="${id}">`;
           if (!e.noten.length) { const nb = q.mehr && q.evs.filter(b => b.vi !== e.vi && b.noten?.length && b.zeit <= e.zeit && b.zeit + b.d > e.zeit).flatMap(b => b.noten.map(n => 20 - n.p * 5)), ver = q.mehr ? (e.vi ? Math.max(20, ...nb.map(v => v + 22)) : Math.min(-20, ...nb.map(v => v - 26))) : 0, k = 'r' + Math.min(5, e.e.typ); h += zeig(k, e.ax - (e.e.typ < 2 ? 0 : 1), t + 39 + ver); if (e.e.p) h += `<circle cx="${r(e.ax + 17)}" cy="${r(t + 15 + ver)}" r="2"/>`; }
           else {
-            const hx = e.ax + e.rueck; let hilf = '';
+            const hx = e.ax + e.rueck, neben = n => q.mehr ? q.evs.filter(b => b !== e && b.zeit === e.zeit && b.noten?.some(o => Math.abs(o.p - n.p) < 3)).map(b => b.ax + b.rueck) : []; let hilf = '';
             for (const n of e.noten) {
               const ny = t + 40 - n.p * 5, nx = hx + (n.quer ? (e.auf === false ? -KOPF : KOPF) : 0) * .95; for (let k = -2; k >= n.p; k -= 2) hilf += `M${r(nx - 4)} ${t + 40 - k * 5}h20.3`; for (let k = 10; k <= n.p; k += 2) hilf += `M${r(nx - 4)} ${t + 40 - k * 5}h20.3`;
               h += zeig(e.e.typ === 0 ? 'ganz' : e.e.typ === 1 ? 'hohl' : 'voll', nx - 1.8 - (e.e.typ ? 0 : 1.5), ny + 4.67); if (n.vz) h += zeig(n.vz, hx - VB[n.vz] - 3.5 - n.vs * 9.5, ny + HV[n.vz], VS);
-              for (let k = 0; k < (e.e.p || 0); k++) h += `<circle cx="${r(hx + KOPF + 5 + k * 5 + (e.noten.some(q => q.quer) && e.auf !== false ? KOPF : 0))}" cy="${r(ny - (n.p % 2 ? 0 : 5))}" r="1.9"/>`;
+              for (let k = 0; k < (e.e.p || 0); k++) h += `<circle cx="${r(Math.max(hx, ...neben(n)) + KOPF + 5 + k * 5 + (e.noten.some(q => q.quer) && e.auf !== false ? KOPF : 0))}" cy="${r(ny - (n.p % 2 ? 0 : 5))}" r="1.9"/>`;
               /* Haltebögen */
               const bk = si + ':' + e.vi + ':' + (n.p + q.ref), von = bogenOffen.get(bk), unten = q.mehr ? e.vi > 0 : e.auf !== false, vz = unten ? 1 : -1; if (von) { const ze = von.zi === zi, x1 = ze ? von.x : LINKS + schluesselBreit, x2 = nx - 1, yy = ny + vz * 7, w = Math.min(9, 3 + (x2 - x1) * .1) * vz; g += `<path class="fest" d="M${r(x1)} ${r(yy)}Q${r((x1 + x2) / 2)} ${r(yy + w * 1.5)} ${r(x2)} ${r(yy)}Q${r((x1 + x2) / 2)} ${r(yy + w * 1.5 + vz * 2.4)} ${r(x1)} ${r(yy)}Z"/>`; bogenOffen.delete(bk); }
               if (n.geb) { bogenOffen.set(bk, { x: nx + KOPF + 1, zi, vz }); const folgt = zl.m.at(-1) === m && e.zeit + e.d >= m.L - 2; if (folgt) { const yy = ny + vz * 7; g += `<path class="st" d="M${r(nx + KOPF + 1)} ${r(yy)}Q${r((nx + KOPF + m.r) / 2)} ${r(yy + vz * 6)} ${r(m.r - 1)} ${r(yy + vz * 3)}"/>`; } }

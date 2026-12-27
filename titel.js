@@ -1,12 +1,22 @@
 /* Aus den Textzeilen eines Blattes Titel, Urheber und Liedtext heraussuchen.
    Eine Zeile: { text, x0, y0, x1, y1, zeichen: [{ c, x }] }, Seitenbreite 1000. */
 const echt = t => (t.match(/[A-Za-zÄÖÜäöüßéèàç]/g) || []).length, WEG = /^(\W*\d+\W*|(?:seite|page|nr\.?)\s*\d+|.*(?:https?:|www\.|©|copyright|all rights|vervielf|kopier|gema|isbn|verlag|edition|lizenz).*)$/i, URHEBER = /\b(musik|melodie|weise|satz|worte|text|komponist|komp|arr|arrang|bearb|music|words|composer|t\.?\s*(und|u\.?|&|\/)\s*m)\b\.?\s*:?|\(?\b1[4-9]\d\d\b|\b20[0-2]\d\b|\*\s*\d{4}/i, ANGABE = /^(andante|allegro|moderato|adagio|largo|vivace|presto|maestoso|lento|dolce|ruhig|langsam|schnell|bewegt|feierlich|frisch|fröhlich|innig|mäßig|getragen|refrain|strophe|chor|sopran|alt|tenor|bass|bariton|klavier|orgel|piano|violine|flöte|solo|tutti|männerchor|gemischter chor|frauenchor|partitur|[sat]{0,4}b?)\b[\s\dIV.,:()&/-]*$/i;
-export function titelAus(zeilen, oben) {
-  const z = zeilen.filter(l => l.y1 < oben + 6 && echt(l.text) >= 2 && !WEG.test(l.text.trim())).map(l => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim(), h: l.y1 - l.y0, mitte: Math.abs((l.x0 + l.x1) / 2 - 500) })); if (!z.length) return { titel: '', von: '' };
+/* Großbuchstaben und Kapitälchen in normale Schrift bringen. Kommen die Wörter im Dateinamen vor, gilt dessen Schreibweise. */
+const normal = (x, name = '') => {
+  if (!/\p{Lu}{3}/u.test(x) || (x.match(/\p{Lu}/gu) || []).length < echt(x) * .5) { if (!/\p{Lu}{2}\p{Ll}/u.test(x)) return x; }
+  const datei = name.replace(/\.\w+$/, '').split(/[^\p{L}]+/u).filter(Boolean), klein = q => q.toLowerCase().replace(/[^\p{L}]/gu, ''), brauch = datei.some(q => /^\p{Ll}/u.test(q)) || datei.length < 2;
+  return x.toLowerCase().replace(/[\p{L}'’]+/gu, (w, i) => { if (/^\p{Ll}+$/u.test(x.slice(i, i + w.length))) return w; const d = brauch && datei.length > 1 && datei.find(q => klein(q) === klein(w)); return i && d ? (/^\p{Lu}/u.test(d) ? w[0].toUpperCase() + w.slice(1) : w) : w[0].toUpperCase() + w.slice(1); });
+};
+/* „= 75“ über dem ersten System, gern mit „ca.“ */
+const tempoAus = (zeilen, oben) => { for (const l of zeilen) { if (l.y1 > oben + 8) continue; const m = l.text.match(/=\s*(?:ca\.?|circa|etwa|c\.)?\s*(\d{2,3})(?!\d)/i); if (m && +m[1] >= 30 && +m[1] <= 260) return +m[1]; } return 0; };
+export function titelAus(zeilen, oben, name) {
+  const z = zeilen.filter(l => l.y1 < oben + 6 && echt(l.text) >= 2 && !WEG.test(l.text.trim())).map(l => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim(), h: l.y1 - l.y0, mitte: Math.abs((l.x0 + l.x1) / 2 - 500) })); if (!z.length) return { titel: '', von: '', tempo: tempoAus(zeilen, oben) };
   const kand = z.filter(l => echt(l.text) >= 3 && !ANGABE.test(l.text) && !(URHEBER.test(l.text) && z.length > 1)); const wert = l => l.h * (1 + Math.max(0, .35 - l.mitte / 900)) * (echt(l.text) / l.text.replace(/\s/g, '').length); kand.sort((a, b) => wert(b) - wert(a)); const t = kand[0]; let titel = '';
-  if (t) { const mit = kand.filter(l => l !== t && Math.abs(l.h - t.h) < t.h * .14 && Math.abs(l.y0 - t.y0) < t.h * 1.9).concat(t).sort((a, b) => Math.abs(a.y0 - b.y0) < t.h * .5 ? a.x0 - b.x0 : a.y0 - b.y0); titel = mit.map(l => l.text).join(' ').replace(/^\d+[.)]?\s+(?=\D)/, '').replace(/[\s,;:]+$/, ''); if (titel === titel.toUpperCase() && echt(titel) > 3) titel = titel.toLowerCase().replace(/(^|[\s("„-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()); }
+  if (t) { const mit = kand.filter(l => l !== t && Math.abs(l.h - t.h) < t.h * .14 && Math.abs(l.y0 - t.y0) < t.h * 1.9).concat(t).sort((a, b) => Math.abs(a.y0 - b.y0) < t.h * .5 ? a.x0 - b.x0 : a.y0 - b.y0); titel = mit.map(l => l.text).join(' ').replace(/^\d+[.)]?\s+(?=\D)/, '').replace(/[\s,;:]+$/, ''); titel = normal(titel, name); }
   const u = z.filter(l => l !== t && (URHEBER.test(l.text) || (l.x1 > 700 && (l.x0 + l.x1) / 2 > 640 && l.h < (t?.h || 99) * .8 && !ANGABE.test(l.text)))).sort((a, b) => a.y0 - b.y0), von = u.find(l => /musik|melodie|weise|komp|music|composer/i.test(l.text)) || u.filter(l => (l.x0 + l.x1) / 2 > 560)[0] || u[0];
-  return { titel: titel.slice(0, 120), von: von ? von.text.replace(/^\W+|\s*\(?\*?\s*1\d{3}.*$/g, '').replace(/^(musik|melodie|weise|music|komponist|composer|komp\.?)\s*:\s*/i, '').slice(0, 80).trim() : '' };
+  /* Der Name läuft oft über zwei Zeilen: „Satz: A. Beispiel und“ / „B. Beispiel“ */
+  if (von) { const j = z.find(l => l !== von && l !== t && l.y0 > von.y0 + 2 && l.y0 - von.y1 < von.h * 1.2 && Math.abs(l.h - von.h) < von.h * .4 && l.x1 > von.x0 && l.x0 < von.x1); von.ganz = von.text + (j && /(\s(und|and|u\.|&|\/|von|by)|[,:&\/-])$/i.test(von.text) ? ' ' + j.text : ''); von.ganz = von.ganz.replace(/\s+(und|and|u\.|&|\/|,)$/i, ''); }
+  return { titel: titel.slice(0, 120), von: von ? normal(von.ganz).replace(/^\W+|\s*\(?\*?\s*1\d{3}.*$/g, '').replace(/^(musik|melodie|weise|music|komponist|composer|komp\.?)\s*:\s*/i, '').slice(0, 80).trim() : '', tempo: tempoAus(zeilen, oben) };
 }
 /* Liedtext: Was zwischen einem System und dem nächsten steht, wird in Silben zerlegt. baender: [{ k, y0, y1, sp, naechste }] */
 const VORTRAG = /^(p{1,3}|f{1,3}|m[pf]|s?fz?|cresc|decresc|dim|rit|rall|accel|poco|molto|a|tempo|dolce|legato|stacc|ped|simile|sempre|unis|div|refr?|coda|fine|d\.?\s?[cs]\.?|\d+)\.?$/i, AKKORD = /^[A-H][#b]?(m|maj|min|dim|sus|add|aug)?\d*(\/[A-H][#b]?)?$/;

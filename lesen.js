@@ -3,7 +3,7 @@
    2. In Claude sind fremde Adressen gesperrt, dort liest Claude selbst. */
 import { dokument, male, textzeilen } from './papier.js';
 import { titelAus, textAn, silbenAus } from './titel.js';
-import { ausKurz, ausXML, anhaengen, richte, teilbar, teileAuf, benenne } from './noten.js';
+import { ausKurz, ausXML, anhaengen, gleicheSchluessel, teileDoppelte, teilbar, teileAuf, benenne } from './noten.js';
 const AUFTRAG = `Du liest eine gedruckte Notenseite und schreibst sie exakt ab. Schreibe nur, was gedruckt ist. Verlass dich nicht auf dein Gedächtnis, auch wenn du das Stück kennst, denn Tonart und Satz können abweichen.
 
 Geh so vor: Zähle zuerst die Notensysteme je Akkolade und die Takte je Zeile. Bestimme Schlüssel, Vorzeichen und Taktart. Lies dann System für System, Takt für Takt. Bestimme jede Tonhöhe über Linie und Zwischenraum. Prüfe, dass die Notenwerte jedes Taktes die Taktart füllen.
@@ -48,7 +48,7 @@ async function pixel(s) {
   const d = c.getContext('2d').getImageData(0, 0, c.width, c.height); c.width = 0; return { data: d.data, width: d.width, height: d.height };
 }
 async function liesCopista(seiten, { signal, stand, groesse }) {
-  let xml = '', titel = '', von = ''; const felder = new Map(), takte = [], blatt = [], dateien = [], texte = [];
+  let xml = '', titel = '', von = '', tempo = 0; const felder = new Map(), takte = [], blatt = [], dateien = [], texte = [];
   for (let i = 0; i < seiten.length; i++) {
     const q = seiten[i]; stand(i, 0, 'Seite wird vorbereitet'); const bild = await pixel(q); let ecken = null;
     /* Nur Fotos haben einen Rand und liegen schräg. Zum Lesen wird eine gerade Kopie gerechnet, die Orte werden danach auf das Original zurückgerechnet. */
@@ -61,14 +61,14 @@ async function liesCopista(seiten, { signal, stand, groesse }) {
     /* Schrift: zuerst der Text in der PDF, sonst wird er vom Bild gelesen */
     const oben = Math.min(...sys.map(s => s.y0)), baender = sys.map((s, k) => { const u = Math.min(hf, ...sys.filter(o => o.y0 > s.y1).map(o => o.y0)); return { k, y0: s.y1 + s.sp * .6, y1: Math.min(u - .2 * s.sp, s.y1 + s.sp * 15), sp: s.sp, naechste: u, system: s.system }; });
     try {
-      let zeilen = q.art === 'pdf' ? await textzeilen(q.datei, q.nr) : [], kopf = !i ? titelAus(zeilen, oben) : null, silben = silbenAus(zeilen, baender); const wo = []; if (kopf && !kopf.titel) wo.push([0, 0, seite.width, Math.max(40, Math.round((oben - 4) / f))]); if (silben.length < 8) for (const b of baender) if (b.y1 - b.y0 > b.sp * 2) wo.push([0, Math.round(b.y0 / f), seite.width, Math.round(b.y1 / f)]);
-      if (wo.length) { const gelesen = (await ruf('schrift', { image: seite, wo: { bereiche: wo } }, null, signal)).map(z => ({ ...z, x0: z.x0 * f, x1: z.x1 * f, y0: z.y0 * f, y1: z.y1 * f, zeichen: z.zeichen.map(c => ({ c: c.c, x: c.x * f })) })); if (kopf && !kopf.titel) kopf = titelAus(gelesen, oben); if (silben.length < 8) silben = silbenAus(gelesen, baender); }
-      if (kopf) ({ titel, von } = kopf); texte.push(...silben.map(s => ({ ...s, seite: i, system: sys[s.staff].system, sysZahl: sys.filter(o => o.system === sys[s.staff].system).length })));
+      let zeilen = q.art === 'pdf' ? await textzeilen(q.datei, q.nr) : [], kopf = !i ? titelAus(zeilen, oben, q.datei?.name) : null, silben = silbenAus(zeilen, baender); const wo = []; if (kopf && !kopf.titel) wo.push([0, 0, seite.width, Math.max(40, Math.round((oben - 4) / f))]); if (silben.length < 8) for (const b of baender) if (b.y1 - b.y0 > b.sp * 2) wo.push([0, Math.round(b.y0 / f), seite.width, Math.round(b.y1 / f)]);
+      if (wo.length) { const gelesen = (await ruf('schrift', { image: seite, wo: { bereiche: wo } }, null, signal)).map(z => ({ ...z, x0: z.x0 * f, x1: z.x1 * f, y0: z.y0 * f, y1: z.y1 * f, zeichen: z.zeichen.map(c => ({ c: c.c, x: c.x * f })) })); if (kopf && !kopf.titel) { const vorher = kopf.tempo; kopf = titelAus(gelesen, oben, q.datei?.name); kopf.tempo ||= vorher; } if (silben.length < 8) silben = silbenAus(gelesen, baender); }
+      if (kopf) ({ titel, von, tempo } = kopf); texte.push(...silben.map(s => ({ ...s, seite: i, system: sys[s.staff].system, sysZahl: sys.filter(o => o.system === sys[s.staff].system).length })));
     } catch (e) { if (signal.aborted) throw e; console.warn('Schrift', e); }
   }
   let r; try { r = ausXML(xml, '', felder); } catch { throw new Error('Hier habe ich keine Noten gefunden. Fotografiere gerade von oben, mit viel Licht.'); }
   const s = r.stueck; if (!s.takte.some(t => t.sys.some(y => y.st.some(v => v.some(e => e.n?.length))))) throw new Error('Hier habe ich keine Noten gefunden. Fotografiere gerade von oben, mit viel Licht.');
-  const datei = (seiten[0].name || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim(); s.titel = titel || (datei && !/^(img|image|foto|photo|scan|dsc|bild)?[\s\d._-]*$/i.test(datei) ? datei : 'Blatt vom ' + new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })); s.von = von; s.takte.forEach((t, i) => { if (takte[i]) t.feld = takte[i]; }); s.blatt = blatt; s.dateien = dateien; const text = textAn(s, texte); s.gerichtet = richte(s); const zwei = teilbar(s).map((x, i) => x && s.teile[i].sys === 1); if (zwei.some(Boolean)) teileAuf(s, zwei); else benenne(s); return { stueck: s, fehler: 0, passt: true, ohneText: !text, text, titel: !!titel };
+  const datei = (seiten[0].name || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim(); s.titel = titel || (datei && !/^(img|image|foto|photo|scan|dsc|bild)?[\s\d._-]*$/i.test(datei) ? datei : 'Blatt vom ' + new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })); s.von = von; if (tempo) { const [z, w] = s.takte[0].zeit; s.bpm = Math.min(330, Math.round(tempo * (w === 8 && z % 3 === 0 ? 1.5 : 1))); } s.takte.forEach((t, i) => { if (takte[i]) t.feld = takte[i]; }); s.blatt = blatt; s.dateien = dateien; const text = textAn(s, texte); s.gerichtet = 0; gleicheSchluessel(s); teileDoppelte(s); const zwei = teilbar(s).map((x, i) => x && s.teile[i].sys === 1); if (zwei.some(Boolean)) teileAuf(s, zwei); else benenne(s); return { stueck: s, fehler: 0, passt: true, ohneText: !text, text, titel: !!titel };
 }
 export async function lies(seiten, { signal, stand, groesse = '2m' }) {
   if (!inClaude()) return liesCopista(seiten, { signal, stand, groesse });

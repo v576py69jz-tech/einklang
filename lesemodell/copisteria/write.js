@@ -29,6 +29,7 @@ import {
 	TYPE_QUARTERS,
 } from "./vocab.js";
 import { El, toXmlString } from "./xml.js";
+import { zeiten } from "../gemeinsam.js"; // Einklang: alle Stimmen einer Zeile zusammen
 
 const REAL = 0.5;
 const ONSET_P = 0.6;
@@ -499,6 +500,7 @@ function events(rd, staff, bar, clef, key) {
 					unpitched: cur === "perc",
 					si: s.i,
 					stem: stemDir === "up" || stemDir === "down" ? stemDir : "",
+					beide: stemDir === "both", // Einklang: ein Kopf mit zwei Hälsen gehört zwei Stimmen
 					onset: r.onset ?? null,
 					onsetP: r.onset_p ?? 0,
 					dist: dists(r),
@@ -573,7 +575,7 @@ function events(rd, staff, bar, clef, key) {
 			dirs.push([s.cx, "clef", clefOfCls(c), null]);
 		}
 	}
-	decodeAlters(rd, syms, evs, sp);
+	decodeAlters(rd, syms, evs, sp, key);
 	for (const [x, , c] of dirs.filter((d) => d[1] === "mark")) {
 		const cands = evs.filter(
 			(e) => e.kind === "note" && Math.abs(e.x - x) < 1.5 * sp,
@@ -594,7 +596,7 @@ function events(rd, staff, bar, clef, key) {
 	return [evs, dirs, marks];
 }
 
-function decodeAlters(rd, syms, evs, sp) {
+function decodeAlters(rd, syms, evs, sp, key = 0) {
 	const L = rd.layout;
 	const heads = evs.filter((e) => e.kind === "note" && !e.unpitched);
 	const pairs = [];
@@ -615,7 +617,9 @@ function decodeAlters(rd, syms, evs, sp) {
 					s.i,
 					e.si,
 					ACCID_ALTER[kind],
-					kind,
+					// Einklang: Zeichen in Klammern erinnern nur daran, was ohnehin gilt.
+					// Das Modell hält ein eingeklammertes Auflösungszeichen oft für ein Kreuz.
+					kind === "sharp" && s.box[2] - s.box[0] > 1.38 * sp ? "klammer" : kind,
 				]);
 			}
 		}
@@ -650,10 +654,24 @@ function decodeAlters(rd, syms, evs, sp) {
 		let rule;
 		if (glyph.has(e.si)) {
 			[rule, kind] = glyph.get(e.si);
+			if (kind === "klammer") {
+				rule = held.get(line) ?? keyAlter(e.step, key);
+				kind = null;
+				e.alter = rule;
+			}
 			held.set(line, rule);
 		} else if (held.has(line)) {
 			rule = held.get(line);
 		} else {
+			// Einklang: ohne Zeichen gilt die Vorzeichnung. Das Modell behält nur recht,
+			// wenn direkt vor dem Kopf wenigstens der Rest eines Zeichens steht.
+			rule = keyAlter(e.step, key);
+			if (rule === e.alter) continue;
+			const h = L.syms[e.si];
+			const rest = L.syms.find((s) => s.cls.startsWith("accid_") && s.staff === h.staff &&
+				h.box[0] - s.box[2] > -0.5 * sp && h.box[0] - s.box[2] < 2 * sp && Math.abs(s.cy - h.cy) < 0.5 * sp);
+			if (rest && ACCID_ALTER[rest.cls.slice(6)] !== rule) continue;
+			e.alter = rule;
 			continue;
 		}
 		if (rule !== e.alter && (rd.tok.get(e.si).alter.p ?? 0) < ALTER_KEEP_P) {
@@ -851,6 +869,240 @@ export function decodeRhythm(order, strict = false, barLen = null) {
 		}
 	});
 	return total;
+}
+
+// ------------------------------------------------------------------ Einklang
+const G48 = 48;
+const in48 = (q) => Math.round(q.valueOf() * G48);
+/** Die Takte einer Spalte über alle Systeme der Zeile, gemeinsam gerechnet. */
+function gemeinsam(rd, sy, c, barLen) {
+	const L = rd.layout;
+	const items = [];
+	sy.staves.forEach((staff, i) => {
+		const sp = L.staves[staff].sp;
+		sy.columns[i].forEach((cc, bar) => {
+			if (cc !== c) {
+				return;
+			}
+			for (const e of events(rd, staff, bar, "G2", 0)[0]) {
+				if ((e.kind !== "note" && e.kind !== "rest") || e.grace !== "none") {
+					continue;
+				}
+				const d = in48(duration(e.typ, e.dots, e.tup));
+				const alt = [];
+				const tup = e.dist?.tup;
+				if (tup) {
+					TUPLETS.forEach((t, k) => {
+						if (t !== e.tup && t !== "other" && tup[k] > 0.08) {
+							alt.push([in48(duration(e.typ, e.dots, t)), 0.5 - Math.log(tup[k])]);
+						}
+					});
+				}
+				if (e.dots === 0) {
+					alt.push([Math.round(d * 1.5), 3.6]);
+				} else {
+					alt.push([in48(duration(e.typ, 0, e.tup)), 3.6]);
+				}
+				if (e.kind === "note") {
+					alt.push([d * 2, 4.4]);
+					if (d % 2 === 0) {
+						alt.push([d / 2, 4.4]);
+					}
+				}
+				items.push({ si: e.si, staff, x: e.x, pos: rd.tok.get(e.si).pos?.v ?? 0, sp, dur: d, alt, dist: e.dist, rest: e.kind === "rest", stem: L.syms[e.si].attrs.stem_dir });
+			}
+		});
+	});
+	return items.length ? zeiten(items, in48(barLen)) : null;
+}
+
+/**
+ * Stimmen eines Systems: Hals nach oben ist die obere, Hals nach unten die
+ * untere. Steht nur eine Note da, gehört sie beiden (das füllt Einklang später).
+ */
+function stimmenNachHals(evs, rd) {
+	const L = rd.layout;
+	const mid = (e) => L.staves[L.syms[e.si].staff].mid;
+	const cy = (e) => L.syms[e.si].cy;
+	const ton = evs.filter((e) => e.kind === "note" && e.grace === "none");
+	const spalte = new Map();
+	for (const e of [...ton, ...evs.filter((q) => q.kind === "rest")]) {
+		if (!spalte.has(e.onset)) {
+			spalte.set(e.onset, []);
+		}
+		spalte.get(e.onset).push(e);
+	}
+	const taktpause = evs.some((e) => e.kind === "mrest");
+	const ende = (e) => e.onset + e.dur48 / G48;
+	const zwei =
+		(taktpause && ton.length > 0) ||
+		ton.some((e) => e.beide) ||
+		[...spalte.values()].some((l) => {
+			const n = l.filter((e) => e.kind === "note");
+			return (
+				(n.some((e) => e.stem === "up") && n.some((e) => e.stem === "down")) ||
+				(n.length > 1 && n.some((e) => e.dur48 !== n[0].dur48)) ||
+				(n.length && l.some((e) => e.kind === "rest"))
+			);
+		}) ||
+		ton.some((a) => ton.some((b) => b.onset > a.onset + 1e-6 && b.onset < ende(a) - 1e-6));
+	const frei = [0, 0, 0, 0];
+	for (const [on, l] of [...spalte].sort((a, b) => a[0] - b[0])) {
+		const n = l.filter((e) => e.kind === "note").sort((a, b) => cy(a) - cy(b));
+		const p = l.filter((e) => e.kind === "rest");
+		if (!zwei) {
+			for (const e of l) {
+				e.voice = 1;
+			}
+		} else {
+			const auf = n.filter((e) => e.stem === "up");
+			const ab = n.filter((e) => e.stem === "down");
+			const ohne = n.filter((e) => e.stem !== "up" && e.stem !== "down" && !e.beide);
+			for (const e of n.filter((q) => q.beide)) {
+				e.voice = 1;
+			}
+			for (const e of auf) {
+				e.voice = 1;
+			}
+			for (const e of ab) {
+				e.voice = 2;
+			}
+			ohne.forEach((e, i) => {
+				if (auf.length && !ab.length) {
+					e.voice = 2;
+				} else if (ab.length && !auf.length) {
+					e.voice = 1;
+				} else {
+					e.voice = ohne.length > 1 && i >= ohne.length / 2 ? 2 : 1;
+				}
+			});
+			// eine Stimme allein: sie gehört zur freien Stimme, zuerst zur oberen
+			const da = new Set(n.map((e) => e.voice));
+			if (n.some((e) => e.beide)) {
+				da.add(1).add(2);
+			}
+			if (da.size === 1 && !taktpause) {
+				const v = [...da][0];
+				const andere = 3 - v;
+				if (frei[v] > on + 1e-6 && frei[andere] <= on + 1e-6) {
+					for (const e of n) {
+						e.voice = andere;
+					}
+				} else if (v === 2 && frei[1] <= on + 1e-6 && !p.length) {
+					for (const e of n) {
+						e.voice = 1;
+					}
+				}
+			}
+			if (taktpause) {
+				for (const e of n) {
+					e.voice = 2;
+				}
+			}
+			const besetzt = new Set(n.map((e) => e.voice));
+			p.sort((a, b) => cy(a) - cy(b)).forEach((e, i) => {
+				let v = p.length > 1 ? Math.min(2, i + 1) : cy(e) <= mid(e) ? 1 : 2;
+				if (besetzt.has(v) && !besetzt.has(3 - v)) {
+					v = 3 - v;
+				}
+				if (p.length === 1 && !n.length) {
+					v = frei[1] <= on + 1e-6 ? 1 : 2;
+				}
+				e.voice = v;
+			});
+		}
+		for (const e of l) {
+			frei[e.voice] = Math.max(frei[e.voice], ende(e));
+			if (e.beide) {
+				frei[2] = Math.max(frei[2], ende(e));
+			}
+		}
+		// gleiche Stimme, gleicher Beginn: ein Akkord
+		for (const v of [1, 2]) {
+			const a = l.filter((e) => e.voice === v && e.kind === "note").sort((x, y) => x.x - y.x);
+			a.forEach((e, i) => {
+				e.chord = i > 0;
+			});
+			const r = l.filter((e) => e.voice === v && e.kind === "rest");
+			if (a.length) {
+				for (const e of r) {
+					e.voice = 3;
+				}
+			}
+			r.slice(1).forEach((e) => {
+				e.voice = 3;
+			});
+		}
+	}
+	for (const e of evs) {
+		if (e.kind === "mrest") {
+			e.voice = 1;
+		}
+	}
+}
+
+/** Wie voices(), wenn alle Einsätze schon gemeinsam gerechnet sind. */
+function voicesFest(evs, rd, zeit, barLen) {
+	for (const e of evs) {
+		if (zeit.on.has(e.si)) {
+			e.onset = zeit.on.get(e.si) / G48;
+			e.dur48 = zeit.dur.get(e.si);
+		} else {
+			e.dur48 = 0;
+		}
+	}
+	const klar = evs.filter((e) => e.kind === "mrest" || e.grace !== "none" || e.onset !== null);
+	stimmenNachHals(klar.filter((e) => e.grace === "none"), rd);
+	// Gemeinsame Köpfe stehen in beiden Stimmen
+	const doppelt = klar.filter((e) => e.beide && e.voice === 1 && e.grace === "none").map((e) => event({ ...e, voice: 2, chord: klar.some((q) => q !== e && q.voice === 2 && q.kind === "note" && q.onset === e.onset), tie: false, marks: [], pre: [], post: [], geteilt: true, stem: "down" }));
+	klar.push(...doppelt);
+	const alle = [...new Set([...zeit.on.values()])].sort((a, b) => a - b);
+	const vs = new Map();
+	for (const v of [1, 2, 3]) {
+		const list = klar.filter((e) => e.voice === v && e.grace === "none");
+		if (!list.length) {
+			continue;
+		}
+		const pause = list.find((e) => e.kind === "mrest");
+		if (pause) {
+			vs.set(v, [pause]);
+			continue;
+		}
+		const on = [...new Set(list.map((e) => Math.round(e.onset * G48)))].sort((a, b) => a - b);
+		const out = [];
+		let cursor = 0;
+		on.forEach((t, i) => {
+			const l = list.filter((e) => Math.round(e.onset * G48) === t).sort((a, b) => Number(a.chord) - Number(b.chord));
+			const next = on[i + 1] ?? null;
+			let end = t + l[0].dur48;
+			// Zwischen zwei Spalten endet nichts: bis zur nächsten Spalte halten
+			const max = Math.max(zeit.max, ...alle);
+			const naechste = alle.find((q) => q >= end) ?? Math.max(max, end);
+			if (end < naechste && (next === null || naechste <= next)) {
+				end = naechste;
+			}
+			if (next !== null && end > next) {
+				end = next;
+			}
+			if (barLen && end > in48(barLen) && t < in48(barLen)) {
+				end = in48(barLen);
+			}
+			if (t !== cursor) {
+				out.push(event({ x: l[0].x - 0.01, kind: "gap", voice: v, dur: new Fraction(t - cursor, G48) }));
+			}
+			for (const g of klar.filter((e) => e.grace !== "none" && !e.weg && e.x < l[0].x && e.x > l[0].x - 60)) {
+				g.weg = true;
+			}
+			for (const e of l) {
+				e.dur = new Fraction(Math.max(1, end - t), G48);
+				e.onsetP = 1;
+				out.push(e);
+			}
+			cursor = Math.max(end, t + 1);
+		});
+		vs.set(v, out);
+	}
+	return vs;
 }
 
 function voices(evs, sp, singleStaffPart = true, barLen = null, score = null) {
@@ -1930,7 +2182,10 @@ export function writeTree(
 			columns.push([si, c]);
 		}
 	});
+	const zeitLager = new Map(); // Einklang
+	const laengen = new Map();
 	const build = (opening) => {
+		laengen.clear();
 		const allDurs = new Map();
 		const built = [];
 		const fit = [];
@@ -2004,13 +2259,23 @@ export function writeTree(
 							}),
 						);
 					}
-					const vs = voices(
-						ev,
-						L.staves[staff].sp,
-						pl.staves.length === 1,
-						timeLen(state[ki].time),
-						fit,
-					);
+					// Einklang: zuerst gemeinsam über alle Systeme rechnen
+					const barLen = timeLen(state[ki].time);
+					const zk = `${si}|${c}|${barLen.key()}`;
+					if (!zeitLager.has(zk)) {
+						zeitLager.set(zk, gemeinsam(rd, sy, c, barLen));
+					}
+					const zeit = zeitLager.get(zk);
+					let vs;
+					if (zeit) {
+						vs = voicesFest(ev, rd, zeit, barLen);
+						if (ki === 0 && pl === plans[0]) {
+							fit.push(-zeit.kosten);
+						}
+						laengen.set(`${si}|${c}`, zeit.max);
+					} else {
+						vs = voices(ev, L.staves[staff].sp, pl.staves.length === 1, barLen);
+					}
 					prevEvents[ki] = ev.length ? ev : prevEvents[ki];
 					m.staves.push({
 						staff,
@@ -2036,7 +2301,8 @@ export function writeTree(
 		return [built, allDurs, fit];
 	};
 
-	const [built, allDurs] = build(pageMeter(rd, build));
+	// Einklang: Ohne gedruckte Taktart gilt die von der Seite davor weiter
+	const [built, allDurs] = build(rd.takt ?? pageMeter(rd, build));
 
 	// ties: a tied note's partner is the next note of its voice on the same line
 	const pairs = [];
@@ -2180,6 +2446,19 @@ export function writeTree(
 	);
 
 	const barEnds = columnLengths(built);
+	// Einklang: Endet ein Takt in allen Stimmen gleich zu früh, ist er so gemeint:
+	// Auftakt, oder am Zeilenende geteilt und auf der nächsten Zeile weitergeführt.
+	columns.forEach(([si, c], mi) => {
+		const max = laengen.get(`${si}|${c}`);
+		const st = built.flatMap((ms) => ms[mi]?.staves ?? []).filter(Boolean);
+		if (max === undefined || !st.length || st.some((s) => [...s.voices.values()].some((v) => v.some((e) => e.kind === "mrest")))) {
+			return;
+		}
+		const L48 = in48(timeLen(st[0].state.time));
+		if (max < L48 && st.every((s) => s.voices.size && [...s.voices.values()].some((v) => Math.abs(in48(voiceStarts(v, ZERO)[1]) - max) < 1))) {
+			barEnds[mi] = new Fraction(max, G48);
+		}
+	});
 	for (const measures of built) {
 		measures.forEach((m, mi) => {
 			for (const st of m.staves) {
@@ -2412,7 +2691,9 @@ export function writeTree(
 								multi ? staffNo : null,
 								!meterShown,
 							);
-							if (noteIds && !e.copied && e.si >= 0 && !usedIds.has(e.si)) {
+							if (noteIds && e.geteilt) {
+								ne.set("id", `${idPrefix}sym-${e.si}-b`);
+							} else if (noteIds && !e.copied && e.si >= 0 && !usedIds.has(e.si)) {
 								usedIds.add(e.si);
 								ne.set("id", `${idPrefix}sym-${e.si}`);
 								written?.set(e.si, {

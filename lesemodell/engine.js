@@ -17,6 +17,7 @@ const MODELS_URL = "https://huggingface.co/pauldubois98/musicocr-models/resolve/
 const CACHE_PREFIX = "einklang-modelle-";
 const META_CACHE = "einklang-meta";
 
+let letzterTakt = null; // Einklang
 let ort = null;
 let metaPromise = null;
 let modelCache = null; // the cache of the current model version
@@ -323,6 +324,15 @@ export async function recognize(size, image, { page = 0, onProgress } = {}) {
 		onProgress: (p) =>
 			onProgress?.({ stage: p.stage, ratio: 0.2 + p.ratio * 0.8 }),
 	});
+	// Einklang: Taktart über Seiten hinweg
+	if (page === 0) {
+		letzterTakt = null;
+	}
+	const erste = reading.layout.systems[0]?.staves.map((k) => reading.layout.staves[k].bars[0]);
+	const gedruckt = erste?.length && reading.layout.syms.some((s) => s.bar === 0 && reading.layout.systems[0].staves.includes(s.staff) && reading.tok.get(s.i)?.real.p >= 0.5 && String(reading.tok.get(s.i).cls.v).startsWith("meterSig"));
+	if (page > 0 && letzterTakt && !gedruckt) {
+		reading.takt = letzterTakt;
+	}
 	const staves = stavesOf(reading);
 	const state = {
 		index: page,
@@ -334,7 +344,12 @@ export async function recognize(size, image, { page = 0, onProgress } = {}) {
 		reading,
 		adds: "[]",
 	};
-	return { ...resultOf(reading, new Set(), page), takte: taktfelder(reading), staves, state };
+	const fertig = resultOf(reading, new Set(), page);
+	const zeiten = [...fertig.musicXml.matchAll(/<beats>(\d+)<\/beats>\s*<beat-type>(\d+)</g)];
+	if (zeiten.length) {
+		letzterTakt = `${zeiten.at(-1)[1]}/${zeiten.at(-1)[2]}`;
+	}
+	return { ...fertig, takte: taktfelder(reading), staves, state };
 }
 
 /**
