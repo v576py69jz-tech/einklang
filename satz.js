@@ -11,7 +11,7 @@ let mess; const breit = (t, g = 13) => { try { mess ||= document.createElement('
 const HV = { x: 6.3, n: 6.1, b: 3, bb: 3, xx: 5.7 };
 const ideal = d => 16.5 * (1 + .46 * Math.max(0, Math.log2(d / 240))), VZ = { 1: 'x', '-1': 'b', 0: 'n', 2: 'xx', '-2': 'bb' }, VB = { x: 10.5, b: 9, n: 9, xx: 13, bb: 16.5 };
 
-export function setze(s, { breite, zoom = .8, namen = true }) {
+export function setze(s, { breite, zoom = .8, namen = true, hoch: SEITE = Infinity, kopf = 0 }) {
   const B = breite / zoom, sys = systeme(s), N = sys.length, LINKS = N > 1 ? 14 : 8, RECHTS = 8;
   /* 1. Jeden Takt für sich vermessen */
   const takte = s.takte.map((t, mi) => {
@@ -41,7 +41,7 @@ export function setze(s, { breite, zoom = .8, namen = true }) {
   const platz = B - LINKS - RECHTS, zeilen = []; let z = null;
   for (const m of takte) { const v = z ? vorspann(m, false) : 0; if (z && z.fest + v + z.frei + m.b <= platz) { z.m.push(m); m.vor = v; z.fest += v; z.frei += m.b; } else { m.vor = vorspann(m, true); zeilen.push(z = { m: [m], fest: m.vor, frei: m.b }); } }
   /* 3. Zeichnen */
-  let y0 = 6, o = ''; const orte = [], wo = new Map(), bogenOffen = new Map();
+  let y0 = 6 + kopf, o = '', blattNr = 0; const orte = [], bogen = [], wo = new Map(), bogenOffen = new Map();
   zeilen.forEach((zl, zi) => {
     let f = (platz - zl.fest) / zl.frei; if (zi === zeilen.length - 1 && f > 1.35) f = Math.min(f, 1.25); let x = LINKS;
     for (const m of zl.m) { m.x = x; m.nx = x + m.vor; const bb = m.b * f; for (const c of m.cs) c.ax = m.nx + (c.x) * f; m.r = m.nx + bb; x = m.r; }
@@ -64,6 +64,7 @@ export function setze(s, { breite, zoom = .8, namen = true }) {
     });
     const klammer = zl.m.some(m => m.t.volta); if (klammer) hoch[0] -= 20; const zeigNamen = namen && zi === 0 && s.teile.length > 1; if (zeigNamen) sys.forEach((q, i) => { if (!q.k) hoch[i] -= 17; });
     const oben = []; let y = y0; for (let i = 0; i < N; i++) { y += -hoch[i]; oben[i] = y; const innen = sys[i + 1]?.teil === sys[i].teil; y += Math.max(innen ? 56 : 48, tief[i]) + (verse[i] ? 8 + verse[i] * 16 : 0) + (i < N - 1 ? 8 : 0); }
+    const h0 = y - y0; if (y > SEITE && zi) { const d = 6 - y0; y0 = 6; for (let i = 0; i < N; i++) oben[i] += d; y += d; bogen.push(o); o = ''; blattNr++; void h0; }
     const yEnde = y; let g = '';
     /* Spielstand liegt hinter den Noten, die Trefferflächen auch */
     g += `<rect class="lauf" data-z="${zi}" x="${LINKS}" y="${r(y0)}" width="${r(ende - LINKS)}" height="${r(yEnde - y0)}"/>`;
@@ -116,10 +117,11 @@ export function setze(s, { breite, zoom = .8, namen = true }) {
         /* Triolen */
         const st = {}; for (const e of q.evs) if (!e.e.leer) (st[e.vi] ||= []).push(e); for (const v of Object.values(st)) for (let i = 0; i < v.length; i++) if (v[i].e.tu) { const zahl = v[i].e.tu[0], nenn = 3840 >> v[i].e.typ; let j = i, sum = 0; while (j < v.length && v[j].e.tu?.[0] === zahl) { sum += v[j].d; j++; if (sum >= nenn * v[i].e.tu[1] - 3) break; } const a = v[i], b = v[j - 1], x = (a.ax + b.ax + KOPF) / 2, ya = [a, b].map(e => e.hy ?? 0), y = a.auf === false ? Math.max(...ya, 44) + 13 : Math.min(...ya, -4) - 4; g += `<text class="tr" x="${r(x)}" y="${r(t + y)}">${zahl}</text>`; i = j - 1; }
       });
-      orte[m.mi] = { zeile: zi, x: m.x, r: m.r, L: m.L, sp: [...m.cs.map(c => [c.t, c.ax]), [m.L, m.r]] };
+      orte[m.mi] = { seite: blattNr, y0, y1: yEnde, zeile: zi, x: m.x, r: m.r, L: m.L, sp: [...m.cs.map(c => [c.t, c.ax]), [m.L, m.r]] };
     }
     g += `<path class="st" d="${striche}"/><path class="di" d="${dick}"/>`; o += `<g>${g}</g>`; zl.y = y0; zl.h = yEnde - y0; y0 = yEnde + 16;
   });
+  bogen.push(o); if (SEITE < Infinity) return { bogen, orte };
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${r(B)} ${r(y0)}" width="${breite}" height="${r(y0 * zoom)}" role="img" aria-label="Noten"><defs>${UMRISSE}</defs>${o}</svg>`, orte, zeilen: zeilen.map(z => ({ y: z.y * zoom, h: z.h * zoom, x: LINKS })), zoom };
 }
 /* x-Stelle eines Zeitpunkts in einem Takt */

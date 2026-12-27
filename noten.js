@@ -4,7 +4,7 @@
 export const PPQ = 960;
 const HALB = [0, 2, 4, 5, 7, 9, 11], QUINT = [0, 2, 4, -1, 1, 3, 5], STUFE_AUS = [3, 0, 4, 1, 5, 2, 6], NAMEN = 'CDEFGAB';
 export const midi = n => (n[2] + 1) * 12 + HALB[n[0]] + n[1];
-export const dauer = e => e.leer ? e.d : Math.round((3840 >> e.typ) * (e.p === 2 ? 1.75 : e.p === 1 ? 1.5 : 1) * (e.tu ? e.tu[1] / e.tu[0] : 1));
+export const dauer = e => e.leer ? e.d : e.echt !== undefined ? e.echt : Math.round((3840 >> e.typ) * (e.p === 2 ? 1.75 : e.p === 1 ? 1.5 : 1) * (e.tu ? e.tu[1] / e.tu[0] : 1));
 export const soll = t => 3840 * t.zeit[0] / t.zeit[1];
 export const summe = st => st.reduce((s, e) => s + dauer(e), 0);
 export const laenge = t => Math.max(0, ...t.sys.flatMap(s => s.st.map(summe))) || soll(t);
@@ -96,7 +96,7 @@ export function anhaengen(a, b) {
 /* ---------- MusicXML lesen ---------- */
 const TN = ['whole', 'half', 'quarter', 'eighth', '16th', '32nd', '64th'], KLANG_AUS = [[/sopran|alt\b|tenor|bari|chor|voice|stimme|gesang|sing|vocal/i, 'chora'], [/violin|geige/i, 'geige'], [/viola|bratsche/i, 'bratsche'], [/cello/i, 'cello'], [/kontrab|contrab|double bass/i, 'kontrabass'], [/^bass?$|bass\b/i, 'chora'], [/orgel|organ/i, 'orgel'], [/fl(ö|oe)te|flute/i, 'querfloete'], [/recorder|blockfl/i, 'blockfloete'], [/klarin|clarin/i, 'klarinette'], [/oboe/i, 'oboe'], [/fagott|bassoon/i, 'fagott'], [/trompet|trumpet/i, 'trompete'], [/posaune|trombone/i, 'posaune'], [/horn/i, 'horn'], [/tuba/i, 'tuba'], [/alt.?sax/i, 'altsax'], [/sax/i, 'tenorsax'], [/gitarr|guitar/i, 'gitarre'], [/harfe|harp/i, 'harfe'], [/string|streich/i, 'streicher'], [/cemb|harpsi/i, 'cembalo']];
 export function klangFuer(name) { if (/alt.?sax/i.test(name)) return 'altsax'; if (/blockfl/i.test(name)) return 'blockfloete'; return KLANG_AUS.find(([r]) => r.test(name))?.[1] || 'klavier'; }
-export function ausXML(text, name = '') {
+export function ausXML(text, name = '', felder = null) {
   const doc = new DOMParser().parseFromString(text, 'application/xml'); if (doc.querySelector('parsererror')) throw new Error('Die Datei ist beschädigt.');
   const wurzel = doc.documentElement; if (wurzel.nodeName !== 'score-partwise') throw new Error(wurzel.nodeName === 'score-timewise' ? 'Diese MusicXML-Art (timewise) geht noch nicht.' : 'Das ist keine MusicXML-Datei.');
   const q = (e, s) => e.querySelector(s)?.textContent.trim() || '', s = { titel: q(doc, 'work > work-title') || q(doc, 'movement-title') || name.replace(/\.[^.]+$/, '') || 'Ohne Titel', von: q(doc, 'identification > creator[type=composer]') || q(doc, 'identification > creator'), bpm: 0, teile: [], takte: [] }, weg = { vorschlag: 0 };
@@ -117,22 +117,53 @@ export function ausXML(text, name = '') {
         else if (e.nodeName === 'note') {
           if (e.querySelector('grace')) { weg.vorschlag++; continue; } if (e.querySelector('cue')) continue;
           const chord = !!e.querySelector('chord'), p = e.querySelector('pitch'), d = +q(e, 'duration') / div * PPQ, sy = klemm((+q(e, 'staff') || 1) - 1, 0, anz - 1), vo = q(e, 'voice') || '1', n = p ? [NAMEN.indexOf(q(p, 'step')), Math.round(+q(p, 'alter')) || 0, +q(p, 'octave')] : null; if (n && e.querySelector('tie[type=start]')) n[3] = 1;
-          if (chord && letzte) { if (n) letzte.n.push(n); continue; }
+          const feld = felder?.get(e.getAttribute('id')) || null; if (chord && letzte) { if (n) { letzte.n.push(n); if (felder) letzte.b.push(feld); } continue; }
           let typ = TN.indexOf(q(e, 'type')); const ev = { typ, n: n ? [n] : [] }, punkte = e.querySelectorAll('dot').length; if (punkte) ev.p = Math.min(2, punkte); const tm = e.querySelector('time-modification'); if (tm) ev.tu = [+q(tm, 'actual-notes') || 3, +q(tm, 'normal-notes') || 2];
           if (typ < 0) { if (!n) Object.assign(ev, { leer: 1, ganz: 1, d: Math.round(d) }); else ev.typ = klemm(Math.round(Math.log2(3840 / d)), 0, 6); }
           if (e.querySelector('rest[measure=yes]')) Object.assign(ev, { leer: 1, ganz: 1, d: Math.round(d) }); if (!n && e.getAttribute('print-object') === 'no') Object.assign(ev, { leer: 1, ganz: 0, d: Math.round(d) });
           if (e.querySelector('unpitched')) Object.assign(ev, { leer: 1, d: Math.round(d) }); if (e.querySelector('fermata')) ev.fe = 1; if (e.querySelector('staccato')) ev.st = 1;
+          if (felder) ev.b = [feld]; if (!ev.leer && Math.abs(dauer(ev) - d) > 3) ev.echt = Math.round(d);
           const ly = [...e.children].filter(x => x.nodeName === 'lyric'); if (ly.length) { ev.t = ly.slice(0, 4).map(x => [...x.children].filter(y => y.nodeName === 'text').map(y => y.textContent).join(' ')); ev.tr = /begin|middle/.test(q(ly[0], 'syllabic')); }
           const k = stimmen[sy]; if (!k.has(vo)) k.set(vo, []); k.get(vo).push({ t: Math.round(jetzt), d: Math.round(d), ev }); letzte = ev; jetzt += d; ende = Math.max(ende, jetzt);
         }
       }
       if (s.klammer && !t.volta) t.volta = s.klammer;
-      stimmen.forEach((k, i) => { t.sys[erstes + i] = { schl: neu[i], st: [...k.values()].map(liste => { let wo = 0; const v = []; for (const x of liste) { if (x.t > wo + 2) v.push({ leer: 1, d: x.t - wo, n: [] }); v.push(x.ev); wo = Math.max(wo, x.t) + dauer(x.ev); } return v; }) }; });
+      stimmen.forEach((k, i) => { t.sys[erstes + i] = { schl: neu[i], st: spuren(k) }; });
     });
   });
   delete s.klammer; if (!s.takte.length) throw new Error('In der Datei stehen keine Noten.');
   const n = s.teile.reduce((a, t) => a + t.sys, 0); for (const t of s.takte) for (let i = 0; i < n; i++) t.sys[i] ||= { schl: 'G', st: [[]] };
   s.bpm = klemm(Math.round(s.bpm || 96), 20, 330); fuellePausen(s); return { stueck: s, weg };
+}
+/* Töne, die sich in einer Stimme überlappen, bekommen eine eigene Spur. Sonst schöben sie alles Folgende nach hinten. */
+function spuren(k) {
+  const erste = [], weitere = []; for (const liste of k.values()) { const bahnen = []; for (const x of [...liste].sort((a, b) => a.t - b.t)) { let b = bahnen.find(b => b.wo <= x.t + 2); if (!b) bahnen.push(b = { wo: 0, v: [] }); if (x.t > b.wo + 2) b.v.push({ leer: 1, d: x.t - b.wo, n: [] }); b.v.push(x.ev); b.wo = Math.max(b.wo, x.t) + dauer(x.ev); } bahnen.forEach((b, i) => (i ? weitere : erste).push(b.v)); } return [...erste, ...weitere];
+}
+/* Was auf dem Blatt untereinander steht, klingt zusammen. Stimmen, die im Takt nicht aufgehen, richten sich nach denen, die aufgehen. */
+export function richte(s) {
+  let zahl = 0; for (const [i, t] of s.takte.entries()) {
+    const voll = soll(t), alle = t.sys.flatMap(y => y.st.map((v, k) => ({ y, k, v }))).filter(q => q.v.some(e => e.b?.[0])), gut = q => !q.v.some(e => e.leer) && q.v.length > 1 && Math.abs(summe(q.v) - voll) < 3, sicher = alle.filter(gut); if (!sicher.length) continue; void i;
+    const anker = []; for (const q of sicher) { let z = 0; for (const e of q.v) { if (e.b?.[0]) anker.push([e.b[0][1], z]); z += dauer(e); } } anker.sort((a, b) => a[0] - b[0]); const mono = []; for (const a of anker) if (!mono.length || a[1] >= mono.at(-1)[1]) { if (!mono.length || a[0] - mono.at(-1)[0] > 3) mono.push(a); }
+    const zeitBei = x => { let nah = null; for (const a of mono) if (Math.abs(a[0] - x) <= 8 && (!nah || Math.abs(a[0] - x) < Math.abs(nah[0] - x))) nah = a; if (nah) return nah[1]; const j = mono.findIndex(a => a[0] > x); if (j === 0) return 0; const [x0, t0] = mono.at(j < 0 ? -1 : j - 1), [x1, t1] = j < 0 ? [t.feld ? t.feld.x1 : x0 + 60, voll] : mono[j]; return Math.round((t0 + (t1 - t0) * (x - x0) / (x1 - x0 || 1)) / 120) * 120; };
+    for (const q of alle) { if (gut(q)) continue; const ev = q.v.filter(e => e.b?.[0] && !e.leer); if (ev.length < 1 || ev.length !== q.v.filter(e => !e.leer).length) continue; const T = ev.map(e => zeitBei(e.b[0][1])); if (T.some((x, j) => j && x <= T[j - 1]) || T.at(-1) >= voll) continue;
+      const neu = []; if (T[0] > 2) neu.push({ leer: 1, d: T[0], n: [] }); let anders = false; ev.forEach((e, j) => { const platz = (T[j + 1] ?? voll) - T[j], hat = dauer(e), d = Math.abs(hat - platz) < 3 || hat > platz ? platz : j === ev.length - 1 || !e.n.length ? platz : hat; if (Math.abs(hat - d) > 3) { anders = true; e.echt = d; } neu.push(e); if (platz - d > 2) neu.push({ leer: 1, d: platz - d, n: [] }); }); const alt = JSON.stringify(q.v.map(dauer)); q.y.st[q.k] = neu; if (anders || JSON.stringify(neu.map(dauer)) !== alt) zahl++; }
+  } return zahl;
+}
+/* Zwei Chorstimmen in einem System werden zwei Stimmen. Steht nur eine Note da, singen sie beide, bei Zweiklängen bekommt jede ihren Ton. */
+export const teilbar = s => s.teile.map((p, i) => { const a = s.teile.slice(0, i).reduce((n, q) => n + q.sys, 0); let zwei = 0, da = 0; for (const t of s.takte) for (let k = a; k < a + p.sys; k++) { const st = t.sys[k].st; if (!st.some(v => v.some(e => e.n?.length))) continue; da++; if (st.filter(v => v.some(e => e.n?.length)).length > 1 || st[0].some(e => e.n?.length === 2)) zwei++; } return da && zwei / da > .3; });
+export function teileAuf(s, welche) {
+  const eins = (e, oben) => { if (!e.n?.length) return structuredClone(e); const c = structuredClone(e), ord = e.n.map((n, i) => [midi(n), i]).sort((a, b) => b[0] - a[0]), i = ord[oben ? 0 : ord.length - 1][1]; c.n = [c.n[i]]; if (c.b) c.b = [c.b[i]]; return c; };
+  const teile = [], plan = []; let a = 0; s.teile.forEach((p, i) => { for (let k = 0; k < p.sys; k++) { if (welche[i]) { teile.push({ name: '', sys: 1, klang: p.klang, trans: p.trans }, { name: '', sys: 1, klang: p.klang, trans: p.trans }); plan.push([a + k, 0], [a + k, 1]); } else { if (!k) teile.push(p); plan.push([a + k, -1]); } } a += p.sys; });
+  for (const t of s.takte) t.sys = plan.map(([k, art]) => {
+    const y = t.sys[k]; if (art < 0) return y; const [v1 = [], v2] = y.st, voll = v2?.some(e => e.n?.length); if (art === 0) return { schl: y.schl, st: [voll ? structuredClone(v1) : v1.map(e => eins(e, true)), ...y.st.slice(2)] }; if (!voll) return { schl: y.schl, st: [v1.map(e => eins(e, false))] };
+    /* Lücken der Unterstimme füllt, was die Oberstimme dort singt */
+    const aus = []; let z = 0; const oben = []; let zz = 0; for (const e of v1) { oben.push([zz, e]); zz += dauer(e); } for (const e of v2) { const d = dauer(e); if (e.leer && !e.ganz) { const drin = oben.filter(([x, q]) => x >= z - 2 && x + dauer(q) <= z + d + 2); let w = z; for (const [x, q] of drin) { if (x > w + 2) aus.push({ leer: 1, d: x - w, n: [] }); aus.push(eins(q, false)); w = x + dauer(q); } if (z + d > w + 2) aus.push({ leer: 1, d: z + d - w, n: [] }); } else aus.push(structuredClone(e)); z += d; } if (zz > z + 2) for (const [x, q] of oben) if (x >= z - 2) aus.push(eins(q, false)); return { schl: y.schl, st: [aus] };
+  });
+  s.teile = teile; benenne(s); return s;
+}
+export function benenne(s) {
+  const sys = systeme(s), sch = sys.map(q => s.takte[0].sys[s.teile.slice(0, q.teil).reduce((n, p) => n + p.sys, 0) + q.k].schl).join(' '), n = { 'G G F F': ['Sopran', 'Alt', 'Tenor', 'Bass'], 'G G G8 F': ['Sopran', 'Alt', 'Tenor', 'Bass'], 'G8 G8 F F': ['Tenor 1', 'Tenor 2', 'Bass 1', 'Bass 2'], 'G G G G': ['Sopran 1', 'Sopran 2', 'Alt 1', 'Alt 2'], 'G G F': ['Sopran', 'Alt', 'Männer'] }[sch], ein = s.teile.every(t => t.sys === 1);
+  s.teile.forEach((t, i) => t.name = ein && n ? n[i] : s.teile.length === 1 ? (t.sys > 1 ? 'Klavier' : 'Melodie') : t.sys > 1 ? 'Klavier' : 'Stimme ' + (i + 1));
 }
 /* MXL ist ein ZIP mit der MusicXML darin */
 export async function ausMXL(puffer) {

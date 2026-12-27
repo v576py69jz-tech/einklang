@@ -8,7 +8,7 @@
 [data-farbe=bordeaux]{--dunkel:#230C12;--dunkel2:#581E2B;--hell:#F6EAE4;--hell2:#D2B8B1;--akzent:#CF9D89;--l-grund:#FBF8F6;--l-flaeche:#F1E4DF;--l-linie:#E4D5CF;--l-text:#241214;--l-leise:#6C5552;--d-flaeche:#431721;--d-linie:#5F2733}
 [data-farbe=anthrazit]{--dunkel:#15171A;--dunkel2:#2F3439;--hell:#F0EFEC;--hell2:#BABBB9;--akzent:#CB9370;--l-grund:#F9F9F8;--l-flaeche:#E7E7E5;--l-linie:#D9D9D6;--l-text:#181A1C;--l-leise:#5C6064;--d-flaeche:#25282D;--d-linie:#373C41}
 :root,[data-farbe=espresso]{--dunkel:#1D130E;--dunkel2:#48342A;--hell:#F3ECE3;--hell2:#C9BBAC;--akzent:#93B1C1;--l-grund:#FBF9F6;--l-flaeche:#EDE5DB;--l-linie:#DFD5C8;--l-text:#201712;--l-leise:#66584C;--d-flaeche:#37271F;--d-linie:#503C32}
-:root{--grund:var(--l-grund);--flaeche:var(--l-flaeche);--linie:var(--l-linie);--text:var(--l-text);--leise:var(--l-leise);--fehler:#A32A1E;--fehlerflaeche:#F6D5CF;--rand:clamp(20px,4.4vw,44px);--lh:62px;--lu:14px;--platz:calc(var(--lh) + var(--lu) + 14px);color-scheme:light}
+:root{--grund:var(--l-grund);--flaeche:var(--l-flaeche);--linie:var(--l-linie);--text:var(--l-text);--leise:var(--l-leise);--fehler:#A32A1E;--fehlerflaeche:#F6D5CF;--rand:clamp(20px,4.4vw,44px);--lh:54px;--lu:14px;--platz:calc(var(--lh) + var(--lu) + 14px);color-scheme:light}
 @media(prefers-color-scheme:dark){:root:not([data-licht=hell]){--grund:var(--dunkel);--flaeche:var(--d-flaeche);--linie:var(--d-linie);--text:var(--hell);--leise:var(--hell2);--fehler:#F4B0A5;--fehlerflaeche:#5A2019;color-scheme:dark}}
 :root[data-licht=dunkel]{--grund:var(--dunkel);--flaeche:var(--d-flaeche);--linie:var(--d-linie);--text:var(--hell);--leise:var(--hell2);--fehler:#F4B0A5;--fehlerflaeche:#5A2019;color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
@@ -33,28 +33,32 @@ button,input,select{font:inherit;color:inherit;border-radius:0}button{cursor:poi
 #modus button{position:relative;padding:0 11px;font-size:17px;font-weight:500;color:var(--hell2)}#modus [aria-checked=true]{color:var(--akzent);font-weight:700}#modus [aria-checked=true]::after{content:'';position:absolute;left:11px;right:11px;bottom:4px;height:5px;background:var(--akzent)}
 #rad{position:absolute;z-index:3;top:10px;right:calc(var(--rand) - 10px);width:46px;padding:0;display:grid;place-items:center;color:var(--hell2)}
 body:not([data-seite=spielen]) #modus{display:none}body[data-modus=auto] .erw{display:none!important}
-/* Bühne */
+/* Bühne: niedrig, damit das Blatt den Platz bekommt */
 #buehne{flex:none;background:var(--dunkel2);color:var(--hell);display:flex;flex-direction:column}
-.worte{padding:62px var(--rand) 12px}#buehne h1{font-size:clamp(28px,8.4vw,54px);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.worte p{font-size:16px;margin-top:6px}.worte p.schlecht{color:#F4B0A5}
-#band{height:64px;cursor:pointer;touch-action:pan-y;background:var(--dunkel2)}#band canvas{display:block;width:100%;height:100%}#band:focus-visible{outline-offset:-3px}
-.spieler{display:flex;align-items:center;gap:12px;padding:12px var(--rand)}
-.spiel{flex:none;width:58px;height:58px;padding:0;background:var(--hell);color:var(--dunkel);display:grid;place-items:center}
+.worte{padding:10px calc(var(--rand) + 200px) 0 var(--rand);min-height:56px;display:flex;flex-direction:column;justify-content:center}#buehne h1{font-size:20px;line-height:1.15;letter-spacing:-.005em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;hyphens:none}#neben{display:none}.aendert #neben{display:block;font-size:14px;margin-top:2px;color:#F4B0A5}
+#band{height:28px;margin:0 var(--rand);cursor:pointer;touch-action:pan-y}#band canvas{display:block;width:100%;height:100%}
+.spieler{display:flex;align-items:center;gap:12px;padding:6px var(--rand) 4px}
+.spiel{flex:none;width:52px;height:52px;padding:0;background:var(--hell);color:var(--dunkel);display:grid;place-items:center}
 .spiel::before{content:'';width:22px;height:24px;background:currentColor;clip-path:polygon(8% 0,100% 50%,8% 100%)}
 .spiel[data-an]::before{width:20px;height:22px;clip-path:polygon(0 0,34% 0,34% 100%,66% 100%,66% 0,100% 0,100% 100%,0 100%)}
 .spiel[data-warte]::before{width:26px;height:6px;clip-path:none;animation:warte 1s steps(3,jump-none) infinite}@keyframes warte{from{transform:scaleX(.24);transform-origin:left}to{transform:scaleX(1);transform-origin:left}}
 .spiel[data-an]{background:var(--akzent)}
-.zeit{flex:1;font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.zeit{flex:1;font:500 14px/1.3 Inter,system-ui,sans-serif;color:var(--hell2);font-variant-numeric:tabular-nums;white-space:nowrap}.zeit b{display:block;font:700 18px/1.2 Jost,system-ui,sans-serif;color:var(--hell)}
 #tempo,.schritt{flex:none;display:flex;align-items:center}#tempo button,.schritt button{width:48px;min-height:48px;padding:0;font-size:26px;line-height:1}#tempo button{background:var(--dunkel);color:var(--hell)}#tempo output{width:52px;text-align:center;font-size:21px;font-variant-numeric:tabular-nums}
-.werkzeug{display:flex;gap:10px;padding:0 var(--rand) 14px}.werkzeug button{flex:1;background:var(--dunkel);color:var(--hell);white-space:nowrap;padding:0 8px}.werkzeug [aria-pressed=true]{background:var(--akzent);color:var(--dunkel)}
-/* Notenblatt */
-#noten{padding:10px 0 var(--platz);position:relative}#noten:focus-visible{outline-offset:-3px}
-#noten svg{display:block;fill:currentColor}#noten text{user-select:none;-webkit-user-select:none}
-.li{stroke:currentColor;stroke-width:.9;opacity:.62;fill:none}.st,.hals{stroke:currentColor;stroke-width:1.3;fill:none}.di{stroke:currentColor;stroke-width:4;fill:none}
-.tx{font:500 13px Inter;text-anchor:middle}.nm{font:600 13px Inter}.nr,.kl{font:500 12px Inter;opacity:.8}.zs{font:700 25px Jost;text-anchor:middle}.tr{font:600 12px Inter;text-anchor:middle}
-.lauf{fill:var(--flaeche);transform-box:fill-box;transform-origin:left;transform:scaleX(0);pointer-events:none}.takt{fill:transparent;cursor:pointer}.takt.schief{fill:var(--fehlerflaeche);fill-opacity:.75}.takt.runde{fill:var(--akzent);fill-opacity:.24}
-.n{pointer-events:none}.n.an{color:var(--an);fill:var(--an)}.n.gewaehlt{color:var(--an);fill:var(--an)}.n.gewaehlt .li,.n.gewaehlt .hals,.n.an .hals{stroke:var(--an)}
-:root{--an:#1F5F7C}[data-farbe=loden]{--an:#8A5A12}[data-farbe=petrol]{--an:#8A5F08}[data-farbe=marine]{--an:#2C5E9E}[data-farbe=bordeaux]{--an:#A63A2B}[data-farbe=anthrazit]{--an:#A8501F}
-@media(prefers-color-scheme:dark){:root:not([data-licht=hell]){--an:var(--akzent)}}:root[data-licht=dunkel]{--an:var(--akzent)}
+.werkzeug{display:flex;gap:10px;padding:2px var(--rand) 12px}.werkzeug button{flex:1 1 auto;min-height:44px;font-size:17px;background:var(--dunkel);color:var(--hell);white-space:nowrap;padding:0 8px}.werkzeug [aria-pressed=true]{background:var(--akzent);color:var(--dunkel)}
+/* Notenblatt: Papier bleibt weiß, in jeder Farbwelt und auch im Dunkeln */
+#noten{padding:8px 0 var(--platz);position:relative;overflow:auto;background:var(--flaeche);touch-action:pan-x pan-y}#noten:focus-visible{outline-offset:-3px}
+.stapel{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;padding:0 8px;width:max-content;min-width:100%;max-width:max(100%,calc(var(--bw) + 16px))}
+.bogen{position:relative;flex:none;width:var(--bw);background:#fff;color:#111;box-shadow:0 1px 5px rgba(0,0,0,.22);cursor:pointer}.bogen img,.bogen svg{position:absolute;inset:0;width:100%;height:100%;display:block}.bogen img{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none}
+.bogen .satz{fill:currentColor}.bogen text{user-select:none;-webkit-user-select:none}.marke{pointer-events:none}
+.marke .lauf{fill:var(--an);opacity:.13;mix-blend-mode:multiply}.marke .zeiger{fill:var(--an)}.marke .schleife rect{fill:var(--an);opacity:.1}
+/* Die gerade klingenden Noten färben sich: Schwarz wird Farbe, Weiß bleibt Weiß */
+.marke .klang rect{fill:var(--an);mix-blend-mode:screen}
+.satz .lauf{display:none}.li{stroke:currentColor;stroke-width:.9;opacity:.75;fill:none}.st,.hals{stroke:currentColor;stroke-width:1.3;fill:none}.di{stroke:currentColor;stroke-width:4;fill:none}
+.tx{font:500 13px Inter;text-anchor:middle}.nm{font:600 13px Inter}.nr,.kl{font:500 12px Inter;opacity:.8}.zs{font:700 25px Jost;text-anchor:middle}.tr{font:600 12px Inter;text-anchor:middle}.bt{font:700 30px Jost;text-anchor:middle}.bv{font:500 16px Inter;text-anchor:end}.bn{font:500 15px Inter;text-anchor:middle}
+.takt{fill:none}.aendert .takt.schief{fill:#F6D5CF;fill-opacity:.75}
+.n.an,.n.gewaehlt{color:var(--an);fill:var(--an)}
+:root{--an:#0B6FA4}[data-farbe=loden]{--an:#A15C00}[data-farbe=petrol]{--an:#9A5B00}[data-farbe=marine]{--an:#1E5FB8}[data-farbe=bordeaux]{--an:#B3261E}[data-farbe=anthrazit]{--an:#B84A0E}
 #stift{flex:none;display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--linie);border-top:1px solid var(--linie);margin-bottom:var(--platz)}#stift button{background:var(--grund);font-size:16px;min-height:48px;padding:0 2px}#stift p{grid-column:1/-1;background:var(--grund);padding:12px var(--rand);font-size:16px}#stift button:disabled{color:var(--leise);opacity:.6}
 #spielen:has(#stift:not([hidden])) #noten{padding-bottom:12px}
 /* Listen */
@@ -70,9 +74,9 @@ body:not([data-seite=spielen]) #modus{display:none}body[data-modus=auto] .erw{di
 .teil{border-top:1px solid var(--linie);padding:14px var(--rand) 18px}.teil header{display:flex;align-items:center;gap:8px;margin-bottom:10px}.teil h3{flex:1;font-size:22px;overflow-wrap:anywhere}.teil .instr{background:none;font:500 16px/1.2 Inter,system-ui,sans-serif;text-decoration:underline;text-underline-offset:4px;padding:0 2px;text-align:right}
 .flaechenregler{position:relative;display:block;height:46px;background:var(--flaeche);overflow:hidden}.flaechenregler i{position:absolute;inset:0;background:var(--dunkel2);transform:scaleX(var(--w,1));transform-origin:left}@media(prefers-color-scheme:dark){:root:not([data-licht=hell]) .flaechenregler i{background:var(--hell2)}}[data-licht=dunkel] .flaechenregler i{background:var(--hell2)}
 .flaechenregler input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;touch-action:pan-y}.flaechenregler:focus-within{outline:3px solid var(--text);outline-offset:2px}
-/* Leiste mit Klanglinie */
-#leiste{position:absolute;z-index:4;left:50%;bottom:var(--lu);transform:translateX(-50%);width:min(calc(100% - 28px),400px);height:var(--lh);padding:5px;border-radius:99px;display:grid;grid-template-columns:1fr 1fr 1fr;background:var(--dunkel2);color:var(--hell2);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hell) 17%,transparent),0 8px 26px rgba(0,0,0,.3)}
-#linie{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}#leiste a{position:relative;display:grid;place-items:center;border-radius:99px;padding-bottom:19px;text-decoration:none;font-weight:500;font-size:17px;line-height:1;color:inherit}#leiste a[aria-current]{font-size:19px;color:var(--akzent)}
+/* Leiste */
+#leiste{position:absolute;z-index:4;left:50%;bottom:var(--lu);transform:translateX(-50%);width:min(calc(100% - 28px),380px);height:var(--lh);padding:5px;border-radius:99px;display:grid;grid-template-columns:1fr 1fr 1fr;background:var(--dunkel2);color:var(--hell2);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hell) 17%,transparent),0 6px 20px rgba(0,0,0,.28)}
+#leiste a{position:relative;display:grid;place-items:center;border-radius:99px;text-decoration:none;font-weight:500;font-size:17px;line-height:1;color:inherit}#leiste a[aria-current]{font-size:18px;color:var(--hell)}#leiste a[aria-current]::after{content:'';position:absolute;left:calc(50% - 16px);width:32px;bottom:5px;height:4px;background:var(--akzent)}
 /* Fenster */
 dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:640px;max-height:92dvh;background:var(--grund);color:var(--text);border-radius:28px 28px 0 0;overflow:hidden}dialog[open]{display:flex}dialog::backdrop{background:rgba(0,0,0,.5)}
 #blattinhalt{flex:1;overflow-y:auto;padding:28px var(--rand) 24px;display:grid;gap:22px;align-content:start}#blattinhalt>.wichtig{margin-top:4px}
@@ -82,21 +86,28 @@ dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:640px;max-heig
 .gross{display:grid;gap:2px}.gross button{display:block;width:100%;text-align:left;padding:14px 18px;font-size:22px;line-height:1.2;background:var(--flaeche)}.gross small{display:block;font:400 16px/1.35 Inter,system-ui,sans-serif;color:var(--leise);margin-top:3px}.gross button:active small{color:inherit}.gross button:disabled{opacity:.55}
 .zwei{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .umschalter{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--flaeche);border-radius:99px;padding:4px}.umschalter button{border-radius:99px;padding:0 6px}.umschalter [aria-checked=true]{background:var(--akzent);color:var(--dunkel)}
-#farben{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 14px}#farben button{padding:0;font:500 15px/1.3 Inter,system-ui,sans-serif;text-align:left}#farben i{display:block;height:58px;margin-bottom:8px;background:linear-gradient(var(--dunkel2) 76%,var(--akzent) 76%)}#farben [aria-checked=true] i{outline:4px solid var(--akzent);outline-offset:3px}
+#farben{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 14px;align-items:start}#farben .ganz{grid-column:1/-1}#farben .klarbild{display:grid;grid-template-rows:14px 1fr;background:#E4E4E1;box-shadow:inset 0 0 0 1px #CFCFCB}#farben .klarbild::before{content:"";background:#fff}#farben .klarbild::after{content:"";width:34%;justify-self:center;margin-top:7px;background:linear-gradient(90deg,#1B5E9E55 45%,#1B5E9E 45% 49%,transparent 49%) 0 9px/100% 14px no-repeat #fff}#farben button{padding:0;font:500 15px/1.3 Inter,system-ui,sans-serif;text-align:left}#farben i{display:block;height:58px;margin-bottom:8px}#farben i:not(.klarbild){background:linear-gradient(var(--dunkel2) 76%,var(--akzent) 76%)}#farben [aria-checked=true] i{outline:4px solid var(--akzent);outline-offset:3px}
 .seiten{display:flex;gap:10px;overflow-x:auto;padding:2px 0}.seiten figure{position:relative;flex:none;margin:0;height:170px}.seiten img{display:block;height:170px;background:#fff;box-shadow:0 0 0 1px var(--linie)}.seiten button{position:absolute;right:0;bottom:0;background:var(--dunkel);color:var(--hell);font-size:15px;min-height:44px}
 .messung{position:relative;height:84px;background:var(--flaeche);overflow:hidden}.messung i{position:absolute;inset:0;background:var(--akzent);transform:scaleX(var(--w,0));transform-origin:left;transition:transform .5s}.messung b{position:absolute;inset:auto 16px 10px;font:700 24px/1.1 Jost,system-ui;color:var(--text)}
 textarea{width:100%;border:0;border-bottom:3px solid var(--text);background:none;color:inherit;font:inherit;font-size:18px;padding:8px 0;resize:vertical;border-radius:0}
 input[type=text]{width:100%;border:0;border-bottom:3px solid var(--text);background:none;padding:8px 0;font-size:20px;outline-offset:4px}
 .fehlersatz{color:var(--fehler);font-weight:500}
 #meldung{position:fixed;z-index:9;left:50%;bottom:calc(var(--platz) + 6px);transform:translateX(-50%);width:max-content;max-width:min(92vw,520px);background:var(--dunkel);color:var(--hell);padding:14px 22px;border-radius:26px;font-size:16px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hell) 22%,transparent),0 8px 26px rgba(0,0,0,.3)}
-@media(max-width:819px){.aendert #band,.aendert .spieler,.aendert #fein{display:none}.aendert .worte{padding:14px 210px 10px var(--rand)}.aendert #buehne h1{font-size:22px;-webkit-line-clamp:1}.aendert .worte p{font-size:15px}}
+.aendert #band,.aendert .spieler,.aendert #fein{display:none!important}.aendert .werkzeug{padding-top:8px}
 @media(min-width:820px){
-  body[data-seite=spielen] #leiste{left:calc((100% - clamp(320px,34vw,440px))/2)}.spieler{flex-wrap:wrap}#tempo{width:100%}#tempo button{width:64px}#tempo output{flex:1}
-  #spielen:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,34vw,440px);grid-template-rows:minmax(0,1fr) auto}#buehne{grid-column:2;grid-row:1/3;padding-bottom:22px}#noten{grid-column:1;grid-row:1;padding-top:20px}#stift{grid-column:1;grid-row:2}
-  .worte{padding-top:80px}#buehne h1{-webkit-line-clamp:4}#band{flex:1;min-height:90px;max-height:none}.spieler{padding-top:20px}#leiste{width:400px}
+  #buehne{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;grid-template-rows:auto auto;align-items:center;column-gap:20px;padding:8px 230px 6px var(--rand)}.worte{padding:0;min-height:0}#buehne h1{font-size:23px}.spieler{padding:4px 0}#band{margin:0;grid-column:1/3}.werkzeug{padding:0;grid-column:1/3;margin-bottom:4px}.werkzeug button{flex:0 0 auto;padding:0 18px}#noten{padding-top:16px}.stapel{gap:18px;padding:0 16px}
   #sliste{display:grid;grid-template-columns:1fr 1fr;align-content:start}#laden{width:min(480px,90%);align-self:center}#mliste{width:100%;max-width:860px}
   dialog{margin:12px 12px 12px auto;max-height:none;height:calc(100dvh - 24px);max-width:520px;border-radius:28px}
 }
-@media(max-height:560px) and (max-width:819px){.worte{padding-top:14px}.worte p{display:none}#band{height:38px}}
-@media(max-width:370px){#tempo button{width:42px}.zeit{font-size:17px}}
+@media(max-width:370px){#tempo button{width:42px}.worte{padding-right:calc(var(--rand) + 186px)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* Klar: die nüchterne Fassung. Weiße Leisten, schwarze Schrift, ein Blau nur für das, was gerade gilt. Die Noten sind das Einzige, was auffällt. */
+:root[data-farbe=klar]{--dunkel:#EDEDEB;--dunkel2:#FFFFFF;--hell:#171717;--hell2:#5E5E5C;--akzent:#1B5E9E;--l-grund:#FFFFFF;--l-flaeche:#EDEDEB;--l-linie:#DDDDDA;--l-text:#171717;--l-leise:#5E5E5C;--an:#1B5E9E;--strich:#DDDDDA;--tisch:#E4E4E1}
+:root[data-farbe=klar][data-licht=dunkel]{--dunkel:#2C2C2C;--dunkel2:#1B1B1B;--hell:#F1F1EF;--hell2:#ADADAA;--akzent:#8DBBE6;--grund:#141414;--flaeche:#282828;--linie:#363636;--strich:#363636;--tisch:#0E0E0E}
+@media(prefers-color-scheme:dark){:root[data-farbe=klar]:not([data-licht=hell]){--dunkel:#2C2C2C;--dunkel2:#1B1B1B;--hell:#F1F1EF;--hell2:#ADADAA;--akzent:#8DBBE6;--grund:#141414;--flaeche:#282828;--linie:#363636;--strich:#363636;--tisch:#0E0E0E}}
+[data-farbe=klar] :is(h1,h2,h3,button,output,.zeit b,.stueck b,.messung b,#leiste a){font-family:Inter,system-ui,sans-serif;font-weight:600;letter-spacing:-.01em}
+[data-farbe=klar] :is(button,output){font-size:16px}[data-farbe=klar] :is(#tempo,.schritt) button{font-size:22px}[data-farbe=klar] .wichtig{font-size:18px;min-height:54px}
+[data-farbe=klar] :is(#buehne,.kopf){box-shadow:inset 0 -1px 0 var(--strich)}[data-farbe=klar] .kopf h1{font-size:clamp(28px,7.4vw,40px)}[data-farbe=klar] #buehne h1{font-size:17px}[data-farbe=klar] :is(#modus button,#leiste a){font-weight:500;font-size:15px}[data-farbe=klar] :is(#modus [aria-checked=true],#leiste a[aria-current]){font-weight:600;font-size:15px;color:var(--hell)}[data-farbe=klar] #modus [aria-checked=true]::after{height:2px}[data-farbe=klar] #leiste a[aria-current]::after{height:2px;bottom:7px}
+[data-farbe=klar] #noten{background:var(--tisch)}[data-farbe=klar] #leiste{box-shadow:0 0 0 1px var(--strich),0 4px 16px rgba(0,0,0,.12)}[data-farbe=klar] .stueck b,[data-farbe=klar] .teil h3{font-size:18px}
+[data-farbe=klar] .flaechenregler{height:30px}[data-farbe=klar] .flaechenregler i{background:var(--hell2)!important}[data-farbe=klar] h2{font-size:26px}[data-farbe=klar] #aussage{font-family:Inter,system-ui,sans-serif}

@@ -58,3 +58,4 @@ src/audio/synth.js follows Freeverb by Jezar at Dreampoint (public domain).
 
 
 Fuer Einklang uebernommen aus https://github.com/brunombo/OpticalMusicRecognition, Commit 08d9c68. Geaendert: engine.js (Ladewege, nur WASM).
+engine.js gibt ausserdem die Lage der Takte auf der Seite heraus (taktfelder).

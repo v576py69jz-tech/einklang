@@ -5,13 +5,13 @@
 <title>Einklang</title>
 <meta name="claude:search" content="Einklang ist ein Notenleser: Notenblatt fotografieren oder als PDF, MusicXML oder MXL laden, dann ansehen, abspielen und einzelne Stimmen üben. Mit Chor- und Instrumentklängen, Tempo, Transponieren, Schleife, Metronom und Ausgabe als MP3, WAV, MIDI und MusicXML. Sheet music scanner and player in German, dunkle Farbflächen mit großer Schrift.">
 <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
-<meta name="theme-color" content="#48342A">
+<meta name="theme-color" content="#FFFFFF">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Einklang">
 <link rel="stylesheet" href="stil.css">
-<script>try{var g=JSON.parse(localStorage.getItem('einklang')||'{}');if(g.farbe)document.documentElement.dataset.farbe=g.farbe;if(g.licht)document.documentElement.dataset.licht=g.licht}catch(e){}</script>
+<script>try{var g=JSON.parse(localStorage.getItem('einklang')||'{}');document.documentElement.dataset.farbe=g.farbe||'klar';if(g.licht)document.documentElement.dataset.licht=g.licht}catch(e){}</script>
 </head>
 <body data-modus="auto">
 <div id="app">
@@ -21,10 +21,10 @@
   <main id="spielen" class="seite">
     <section id="buehne" aria-label="Abspielen">
       <div class="worte"><h1 id="aussage">Einklang</h1><p id="neben" role="status"></p></div>
-      <div id="band" role="slider" tabindex="0" aria-label="Stelle im Stück" aria-valuemin="0"><canvas></canvas></div>
-      <div class="spieler"><button id="spiel" class="spiel" aria-label="Abspielen"></button><span id="zeit" class="zeit"></span>
+      <div class="spieler"><button id="spiel" class="spiel" aria-label="Abspielen"></button><span class="zeit"><b id="takt"></b><span id="zeit"></span></span>
         <div id="tempo" role="group" aria-label="Tempo in Vierteln pro Minute"><button data-t="-4" aria-label="Langsamer">−</button><output id="bpm"></output><button data-t="4" aria-label="Schneller">+</button></div></div>
-      <div class="werkzeug erw"><button id="fein">Feineinstellung</button><button id="aendern" aria-pressed="false">Noten ändern</button></div>
+      <div id="band" role="slider" tabindex="0" aria-label="Stelle im Stück" aria-valuemin="0"><canvas></canvas></div>
+      <div class="werkzeug erw"><button id="fein">Feineinstellung</button><button id="ansicht" hidden>Neu gesetzt</button><button id="aendern" aria-pressed="false">Ändern</button></div>
     </section>
     <div id="noten" class="rollt" tabindex="0" aria-label="Notenblatt"></div>
     <div id="stift" hidden></div>
@@ -41,7 +41,7 @@
     <div class="rollt" id="mliste"></div>
   </main>
 
-  <nav id="leiste" aria-label="Menü"><canvas id="linie" aria-hidden="true"></canvas><a href="#spielen">Spielen</a><a href="#stuecke">Stücke</a><a href="#stimmen">Stimmen</a></nav>
+  <nav id="leiste" aria-label="Menü"><a href="#spielen">Spielen</a><a href="#stuecke">Stücke</a><a href="#stimmen">Stimmen</a></nav>
 </div>
 <dialog id="blatt" aria-labelledby="blattkopf"><div id="blattinhalt"></div></dialog>
 <input id="kamera" type="file" accept="image/*" capture="environment" hidden>

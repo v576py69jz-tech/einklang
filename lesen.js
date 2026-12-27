@@ -1,7 +1,7 @@
 /* Fotos und PDF, zwei Wege:
    1. copista, ein offenes Lesemodell, rechnet im Browser. Es kommt einmal von Hugging Face und bleibt dann auf dem Gerät.
    2. In Claude sind fremde Adressen gesperrt, dort liest Claude selbst. */
-import { ausKurz, ausXML, anhaengen } from './noten.js';
+import { ausKurz, ausXML, anhaengen, richte, teilbar, teileAuf, benenne } from './noten.js';
 const AUFTRAG = `Du liest eine gedruckte Notenseite und schreibst sie exakt ab. Schreibe nur, was gedruckt ist. Verlass dich nicht auf dein Gedächtnis, auch wenn du das Stück kennst, denn Tonart und Satz können abweichen.
 
 Geh so vor: Zähle zuerst die Notensysteme je Akkolade und die Takte je Zeile. Bestimme Schlüssel, Vorzeichen und Taktart. Lies dann System für System, Takt für Takt. Bestimme jede Tonhöhe über Linie und Zwischenraum. Prüfe, dass die Notenwerte jedes Taktes die Taktart füllen.
@@ -39,17 +39,21 @@ function ruf(aufgabe, daten, stand, signal) {
     w.addEventListener('message', hoer); w.addEventListener('error', aus); signal.addEventListener('abort', stopp); w.postMessage({ id, task: aufgabe, ...daten }); });
 }
 async function pixel(blob) { const u = URL.createObjectURL(blob); try { const b = new Image(); b.src = u; await b.decode(); const c = document.createElement('canvas'); c.width = b.naturalWidth; c.height = b.naturalHeight; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); const d = g.getImageData(0, 0, c.width, c.height); c.width = 0; return { data: d.data, width: d.width, height: d.height }; } finally { URL.revokeObjectURL(u); } }
+async function alsBlatt(s) { const c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(s.data), s.width, s.height), 0, 0); const f = Math.min(1, 2000 / s.width), k = document.createElement('canvas'); k.width = Math.round(s.width * f); k.height = Math.round(s.height * f); const g = k.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, k.width, k.height); c.width = 0; const blob = await new Promise(ok => k.toBlob(ok, 'image/jpeg', .88)); return { h: 1000 * s.height / s.width, blob }; }
 async function liesCopista(seiten, { signal, stand, groesse }) {
-  let xml = '';
+  let xml = ''; const felder = new Map(), takte = [], blatt = [];
   for (let i = 0; i < seiten.length; i++) {
     stand(i, 0, 'Seite wird vorbereitet'); const bild = await pixel(seiten[i]); let ecken = null;
     /* Nur Fotos haben einen Rand, der weg muss. Findet sich keine Seite, gilt das ganze Bild. */
     if (seiten[i].foto) try { ecken = await ruf('detect', { image: bild }, p => stand(i, .03, /download/.test(p.stage) ? 'Lesemodell wird geladen' : 'Seite wird gesucht'), signal); } catch (e) { if (signal.aborted) throw e; }
-    const r = await ruf('recognize', { size: groesse, image: bild, page: i, count: seiten.length, quad: ecken, strength: .5, lighting: 1 }, p => stand(i, .05 + p.ratio * .95, /download/.test(p.stage) ? 'Lesemodell wird geladen' : /init/.test(p.stage) ? 'Lesemodell startet' : 'Noten werden gelesen'), signal); xml = r.musicXml;
+    const seite = ecken ? await ruf('flatten', { image: bild, quad: ecken, strength: .6, lighting: 1 }, null, signal) : bild, f = 1000 / seite.width; blatt.push(await alsBlatt(seite));
+    const r = await ruf('recognize', { size: groesse, image: seite, page: i, count: seiten.length }, p => stand(i, .05 + p.ratio * .95, /download/.test(p.stage) ? 'Lesemodell wird geladen' : /init/.test(p.stage) ? 'Lesemodell startet' : 'Noten werden gelesen'), signal); xml = r.musicXml;
+    for (const s of r.symbols) if (s.family === 'note' || s.family === 'rest') felder.set(s.id, [i, ...[s.box[0], s.box[1], s.box[2] - s.box[0], s.box[3] - s.box[1]].map(v => Math.round(v * f * 10) / 10)]);
+    for (const t of r.takte) takte.push({ seite: i, zeile: t.system, x0: t.x0 * f, x1: t.x1 * f, y0: Math.max(0, t.y0 * f), y1: Math.min(blatt[i].h, t.y1 * f) });
   }
-  let r; try { r = ausXML(xml); } catch { throw new Error('Hier habe ich keine Noten gefunden. Fotografiere gerade von oben, mit viel Licht.'); }
+  let r; try { r = ausXML(xml, '', felder); } catch { throw new Error('Hier habe ich keine Noten gefunden. Fotografiere gerade von oben, mit viel Licht.'); }
   const s = r.stueck; if (!s.takte.some(t => t.sys.some(y => y.st.some(v => v.some(e => e.n?.length))))) throw new Error('Hier habe ich keine Noten gefunden. Fotografiere gerade von oben, mit viel Licht.');
-  s.titel = 'Blatt vom ' + new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }); s.von = ''; s.teile.forEach((t, i) => t.name = s.teile.length === 1 ? (t.sys > 1 ? 'Klavier' : 'Melodie') : 'Stimme ' + (i + 1)); return { stueck: s, fehler: 0, passt: true, ohneText: true };
+  s.titel = 'Blatt vom ' + new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }); s.von = ''; s.takte.forEach((t, i) => { if (takte[i]) t.feld = takte[i]; }); s.blatt = blatt; s.gerichtet = richte(s); const zwei = teilbar(s).map((x, i) => x && s.teile[i].sys === 1); if (zwei.some(Boolean)) teileAuf(s, zwei); else benenne(s); return { stueck: s, fehler: 0, passt: true, ohneText: true };
 }
 export async function lies(seiten, { signal, stand, groesse = '2m' }) {
   if (!inClaude()) return liesCopista(seiten, { signal, stand, groesse });

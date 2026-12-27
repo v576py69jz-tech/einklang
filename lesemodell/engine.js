@@ -277,6 +277,33 @@ export async function prepare(size, { onProgress } = {}) {
 	};
 }
 
+/** Einklang: Wo die Takte auf der Seite stehen, in derselben Reihenfolge wie im MusicXML (siehe writeTree, columns). */
+function taktfelder({ layout: L }) {
+	const aus = [];
+	L.systems.forEach((sy, si) => {
+		const cols = sy.columns.filter((c) => c.length).map((c) => Math.max(...c));
+		const n = 1 + (cols.length ? Math.max(...cols) : -1);
+		const y0 = Math.min(...sy.staves.map((k) => L.staves[k].y0));
+		const y1 = Math.max(...sy.staves.map((k) => L.staves[k].y1));
+		const sp = L.staves[sy.staves[0]].sp;
+		for (let c = 0; c < n; c++) {
+			let x0 = Infinity;
+			let x1 = -Infinity;
+			sy.staves.forEach((k, i) => {
+				sy.columns[i].forEach((cc, j) => {
+					if (cc === c) {
+						const b = L.syms[L.staves[k].bars[j]].box;
+						x0 = Math.min(x0, b[0]);
+						x1 = Math.max(x1, b[2]);
+					}
+				});
+			});
+			aus.push({ system: si, x0, x1, y0: y0 - 2.5 * sp, y1: y1 + 2.5 * sp });
+		}
+	});
+	return aus.map((t) => ({ ...t, x0: Number(t.x0), x1: Number(t.x1), y0: Number(t.y0), y1: Number(t.y1) }));
+}
+
 /**
  * Recognize an RGBA page (page `page` of the score). `state` (kept by the
  * worker, not posted) is what editRecognition needs to apply hand edits
@@ -307,7 +334,7 @@ export async function recognize(size, image, { page = 0, onProgress } = {}) {
 		reading,
 		adds: "[]",
 	};
-	return { ...resultOf(reading, new Set(), page), staves, state };
+	return { ...resultOf(reading, new Set(), page), takte: taktfelder(reading), staves, state };
 }
 
 /**
