@@ -2,7 +2,7 @@
    1. copista, ein offenes Lesemodell, rechnet im Browser. Es kommt einmal von Hugging Face und bleibt dann auf dem Gerät.
    2. In Claude sind fremde Adressen gesperrt, dort liest Claude selbst. */
 import { dokument, male, textzeilen } from './papier.js';
-import { titelAus, textAn, silbenAus } from './titel.js';
+import { titelAus, textAn, silbenAus, stricheAn } from './titel.js';
 import { ausKurz, ausXML, anhaengen, gleicheSchluessel, teileDoppelte, teilbar, teileAuf, benenne } from './noten.js';
 const AUFTRAG = `Du liest eine gedruckte Notenseite und schreibst sie exakt ab. Schreibe nur, was gedruckt ist. Verlass dich nicht auf dein Gedächtnis, auch wenn du das Stück kennst, denn Tonart und Satz können abweichen.
 
@@ -63,6 +63,7 @@ async function liesCopista(seiten, { signal, stand, groesse }) {
     try {
       let zeilen = q.art === 'pdf' ? await textzeilen(q.datei, q.nr) : [], kopf = !i ? titelAus(zeilen, oben, q.datei?.name) : null, silben = silbenAus(zeilen, baender); const wo = []; if (kopf && !kopf.titel) wo.push([0, 0, seite.width, Math.max(40, Math.round((oben - 4) / f))]); if (silben.length < 8) for (const b of baender) if (b.y1 - b.y0 > b.sp * 2) wo.push([0, Math.round(b.y0 / f), seite.width, Math.round(b.y1 / f)]);
       if (wo.length) { const gelesen = (await ruf('schrift', { image: seite, wo: { bereiche: wo } }, null, signal)).map(z => ({ ...z, x0: z.x0 * f, x1: z.x1 * f, y0: z.y0 * f, y1: z.y1 * f, zeichen: z.zeichen.map(c => ({ c: c.c, x: c.x * f })) })); if (kopf && !kopf.titel) { const vorher = kopf.tempo; kopf = titelAus(gelesen, oben, q.datei?.name); kopf.tempo ||= vorher; } if (silben.length < 8) silben = silbenAus(gelesen, baender); }
+      if (silben.length > 7 && silben.filter(s => s.weiter).length < silben.length * .1) stricheAn(silben, seite, f);
       if (kopf) ({ titel, von, tempo } = kopf); texte.push(...silben.map(s => ({ ...s, seite: i, system: sys[s.staff].system, sysZahl: sys.filter(o => o.system === sys[s.staff].system).length })));
     } catch (e) { if (signal.aborted) throw e; console.warn('Schrift', e); }
   }

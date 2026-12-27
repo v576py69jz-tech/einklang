@@ -175,6 +175,8 @@ export function teileAuf(s, welche) {
     /* Lücken der Unterstimme füllt, was die Oberstimme dort singt */
     const aus = []; let z = 0; const oben = []; let zz = 0; for (const e of v1) { oben.push([zz, e]); zz += dauer(e); } for (const e of v2) { const d = dauer(e); if (e.leer && !e.ganz) { const drin = oben.filter(([x, q]) => x >= z - 2 && x + dauer(q) <= z + d + 2); let w = z; for (const [x, q] of drin) { if (x > w + 2) aus.push({ leer: 1, d: x - w, n: [] }); aus.push(eins(q, false)); w = x + dauer(q); } if (z + d > w + 2) aus.push({ leer: 1, d: z + d - w, n: [] }); } else aus.push(structuredClone(e)); z += d; } if (zz > z + 2) for (const [x, q] of oben) if (x >= z - 2) aus.push(eins(q, false)); return { schl: y.schl, st: [aus] };
   });
+  /* Teilen sich zwei Stimmen einen Kopf, gilt der Haltebogen für beide */
+  s.takte.forEach(t => { for (let i = 0; i + 1 < plan.length; i++) if (plan[i][1] === 0 && plan[i + 1][1] === 1) { const lage = v => { const m = new Map(); let z = 0; for (const e of v || []) { if (e.n?.length) m.set(Math.round(z) + ':' + dauer(e), e); z += dauer(e); } return m; }, A = lage(t.sys[i].st[0]), B = lage(t.sys[i + 1].st[0]); for (const [k, a] of A) { const b = B.get(k); if (b && a.n.length === 1 && b.n.length === 1 && midi(a.n[0]) === midi(b.n[0]) && !!a.n[0][3] !== !!b.n[0][3]) a.n[0][3] = b.n[0][3] = 1; } } });
   s.teile = teile; benenne(s); return s;
 }
 export function benenne(s) {

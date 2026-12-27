@@ -1,6 +1,7 @@
 import * as N from './noten.js';
 import { stelleX } from './satz.js';
 import { original, gesetzt, trefferTakt, maleSeiten, viereck } from './blatt.js';
+import { wandle, chorArt, CHOERE } from './wandeln.js';
 import { Spieler, KLAENGE, klangName, gm, rechne, alsWAV, alsMP3, wecken } from './klang.js';
 import { BEISPIELE } from './stuecke.js';
 import { kannLesen, lies, seitenAus, inClaude } from './lesen.js';
@@ -89,11 +90,25 @@ function listeStuecke() {
   $('#sliste').innerHTML = alle.map(s => `<div class="stueck${s === st ? ' ist' : ''}"><button class="auf" data-id="${esc(s.id)}"><b>${esc(s.titel)}</b>${esc([s.von, s.teile.length === 1 ? s.teile[0].name : zahl(s.teile.length, 'Stimme', 'Stimmen'), zahl(s.takte.length, 'Takt', 'Takte'), s.beispiel ? 'Beispiel' : ''].filter(Boolean).join(', '))}</button><button class="mehr" data-mehr="${esc(s.id)}" aria-label="Mehr zu ${esc(s.titel)}"></button></div>`).join('');
 }
 $('#sliste').onclick = v => { const a = v.target.closest('[data-id]'), b = v.target.closest('[data-mehr]'); if (a) oeffne(alle.find(s => s.id === a.dataset.id)); if (b) mehrZu(alle.find(s => s.id === b.dataset.mehr)); };
+/* Zusatz: ein Chorsatz für eine andere Besetzung. Es entsteht ein neues Stück. */
+function umschreiben(s, art) {
+  let ziel = Object.keys(CHOERE).find(k => k !== art), ton = 'passend';
+  const zeig = () => {
+    blatt(`<h2 id="blattkopf">Für welchen Chor?</h2><p>${esc(s.titel)} ist für ${art === 'gemischt' ? 'gemischten Chor' : CHOERE[art]}. Harmonie, Rhythmus und Text bleiben, jede Stimme bekommt eine Lage, die sie singen kann.</p><div class="wahl" role="radiogroup" aria-label="Chor">${Object.entries(CHOERE).filter(([k]) => k !== art).map(([k, n]) => `<button role="radio" data-ziel="${k}" aria-checked="${k === ziel}">${n}</button>`).join('')}</div><div class="block"><h3>Tonart</h3><div class="wahl" role="radiogroup" aria-label="Tonart"><button role="radio" data-ton="passend" aria-checked="${ton === 'passend'}">Passend zum Chor</button><button role="radio" data-ton="0" aria-checked="${ton === 0}">Wie jetzt</button></div></div><p id="satztext" class="fehlersatz" role="status" hidden></p><button class="wichtig" id="los">Neuen Satz schreiben</button>`);
+    document.querySelectorAll('[data-ziel]').forEach(b => b.onclick = () => { ziel = b.dataset.ziel; zeig(); }); document.querySelectorAll('[data-ton]').forEach(b => b.onclick = () => { ton = b.dataset.ton === '0' ? 0 : 'passend'; zeig(); });
+    $('#los').onclick = async () => {
+      $('#los').disabled = true; $('#los').textContent = 'Wird geschrieben'; await new Promise(r => setTimeout(r, 60)); let r; try { r = wandle(s, ziel, ton); } catch (x) { $('#satztext').hidden = false; $('#satztext').textContent = x.message; $('#los').disabled = false; $('#los').textContent = 'Neuen Satz schreiben'; return; }
+      await neu(r.stueck); const eng = r.bericht.filter(b => b.hoch || b.tief).map(b => `${b.name} (${[b.hoch && `${b.hoch} mal sehr hoch`, b.tief && `${b.tief} mal sehr tief`].filter(Boolean).join(', ')})`);
+      melde(`Neuer Satz für ${ziel === 'gemischt' ? 'gemischten Chor' : CHOERE[ziel]}${r.halb ? `, ${zahl(Math.abs(r.halb), 'Halbton', 'Halbtöne')} ${r.halb > 0 ? 'höher' : 'tiefer'}` : ', gleiche Tonart'}. ${eng.length ? `Prüf ${eng.join(' und ')}.` : 'Alle Töne liegen gut singbar.'}`);
+    };
+  }; zeig();
+}
 function mehrZu(s) {
+  let art = null; try { art = chorArt(s).art; } catch { }
   blatt(`<h2 id="blattkopf">${esc(s.titel)}</h2><div class="block"><label for="titel"><b>Titel</b></label><input id="titel" type="text" value="${esc(s.titel)}" maxlength="120"></div>
-  <div class="gross"><button data-aus="mp3">MP3<small>Klingt so, wie Stimmen und Tempo eingestellt sind</small></button><button data-aus="wav">WAV<small>Ohne Verlust, große Datei</small></button><button data-aus="musicxml">MusicXML<small>Zum Weiterarbeiten in MuseScore, Sibelius oder Dorico</small></button><button data-aus="mid">MIDI<small>Für GarageBand, Logic und Keyboards</small></button></div><p id="austext" class="leise" role="status"></p>
+  <div class="gross"><button data-aus="mp3">MP3<small>Klingt so, wie Stimmen und Tempo eingestellt sind</small></button><button data-aus="wav">WAV<small>Ohne Verlust, große Datei</small></button><button data-aus="musicxml">MusicXML<small>Zum Weiterarbeiten in MuseScore, Sibelius oder Dorico</small></button><button data-aus="mid">MIDI<small>Für GarageBand, Logic und Keyboards</small></button></div><p id="austext" class="leise" role="status"></p>${art ? `<div class="gross"><button id="umschreiben">Für einen anderen Chor umschreiben<small>Jetzt für ${art === 'gemischt' ? 'gemischten Chor' : CHOERE[art]}. Das Original bleibt erhalten.</small></button></div>` : ''}
   <div class="zwei"><button class="neben" id="weg">Löschen</button><button class="wichtig" id="fertig">Fertig</button></div>`);
-  $('#fertig').onclick = () => $('#blatt').close(); $('#titel').onchange = v => { s.titel = v.target.value.trim() || s.titel; sichere(s); listeStuecke(); };
+  if (art) $('#umschreiben').onclick = () => umschreiben(s, art); $('#fertig').onclick = () => $('#blatt').close(); $('#titel').onchange = v => { s.titel = v.target.value.trim() || s.titel; sichere(s); listeStuecke(); };
   $('#weg').onclick = async v => { if (!v.target.dataset.sicher) { v.target.dataset.sicher = 1; v.target.textContent = 'Wirklich löschen'; return; } alle = alle.filter(x => x !== s); await lager.tu('delete', s.id); if (s.beispiel) merke({ ohne: [...(e.ohne || []), s.id] }); if (!alle.length) { merke({ ohne: [] }); alle = BEISPIELE(); } $('#blatt').close(); if (s === st) oeffne(alle[0], false); listeStuecke(); };
   document.querySelectorAll('[data-aus]').forEach(b => b.onclick = () => ausgeben(s, b.dataset.aus));
 }
