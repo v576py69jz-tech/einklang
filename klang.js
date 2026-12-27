@@ -20,9 +20,11 @@ function ton(c, ziel, zonen, m, t, d, laut, kammer) {
   let k = q; if (z.f < 12500) { const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = Math.min(c.sampleRate / 2.1, 8.176 * 2 ** (z.f / 1200)); f.Q.value = .3; q.connect(f); k = f; } k.connect(g).connect(ziel); q.start(t); q.stop(ende + aus * 1.4); return { q, g };
 }
 function klick(c, ziel, t, eins) { const o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = eins ? 1568 : 1047; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(eins ? .42 : .24, t + .002); g.gain.exponentialRampToValueAtTime(.0008, t + .06); o.connect(g).connect(ziel); o.start(t); o.stop(t + .07); return { q: o, g }; }
-function saal(c) { const n = Math.floor(c.sampleRate * 1.7), b = c.createBuffer(2, n, c.sampleRate); let s = 7; for (let k = 0; k < 2; k++) { const x = b.getChannelData(k); let tief = 0; for (let i = 0; i < n; i++) { s = (s * 16807) % 2147483647; const u = i / n; tief += ((s / 1073741823 - 1) - tief) * (.75 - .55 * u); x[i] = tief * (1 - u) ** 3.2; } } const f = c.createConvolver(); f.buffer = b; return f; }
-function pult(c, teile, o) {
-  const summe = c.createGain(), druck = c.createDynamicsCompressor(), hall = saal(c), nass = c.createGain(); druck.threshold.value = -10; druck.ratio.value = 5; druck.attack.value = .004; druck.release.value = .18; nass.gain.value = o.raum * .9; summe.connect(druck).connect(c.destination); summe.connect(hall).connect(nass).connect(druck);
+const hallbild = new Map(); function saal(c) { const f = c.createConvolver(); if (!hallbild.has(c.sampleRate)) hallbild.set(c.sampleRate, saalbild(c)); f.buffer = hallbild.get(c.sampleRate); return f; }
+function saalbild(c) { const n = Math.floor(c.sampleRate * 1.7), b = c.createBuffer(2, n, c.sampleRate); let s = 7; for (let k = 0; k < 2; k++) { const x = b.getChannelData(k); let tief = 0; for (let i = 0; i < n; i++) { s = (s * 16807) % 2147483647; const u = i / n; tief += ((s / 1073741823 - 1) - tief) * (.75 - .55 * u); x[i] = tief * (1 - u) ** 3.2; } } return b; }
+function begrenzer(c) { const d = c.createDynamicsCompressor(); d.threshold.value = -10; d.ratio.value = 5; d.attack.value = .004; d.release.value = .18; return d; }
+function pult(c, teile, o, roh) {
+  const summe = c.createGain(), druck = roh ? c.createGain() : begrenzer(c), hall = saal(c), nass = c.createGain(); nass.gain.value = o.raum * .9; summe.connect(druck).connect(c.destination); summe.connect(hall).connect(nass).connect(druck);
   const wege = teile.map((t, i) => { const g = c.createGain(), p = c.createStereoPanner ? c.createStereoPanner() : null; g.gain.value = o.laut(i); if (p) { p.pan.value = teile.length > 1 ? (i / (teile.length - 1) - .5) * .7 : 0; g.connect(p).connect(summe); } else g.connect(summe); return g; }), takt = c.createGain(); takt.connect(druck);
   return { summe, wege, nass, takt };
 }
@@ -57,15 +59,22 @@ export class Spieler extends EventTarget {
   /* Änderungen im Lauf: Schon geplante Töne klingen aus, danach gilt das Neue */
   neu(a) { const j = this.jetzt, bpm = this.o.bpm; Object.assign(this.o, a); if (this.an && !this.wartet && this.pult) { if (a.bpm && a.bpm !== bpm) { this.seit = ctx.currentTime; this.anker = j; } this.pult.nass.gain.value = this.o.raum * .9; this.teile.forEach((_, i) => this.pult.wege[i].gain.setTargetAtTime(this.o.laut(i), ctx.currentTime, .03)); } }
 }
-/* Das ganze Stück ausrechnen, so wie es eingestellt ist */
-export async function rechne(m, teile, o) {
-  const k = await lade(teile.map(t => t.klang)), rate = o.bpm / 60 * PPQ, s = Math.ceil((m.ende / rate + 2) * 44100), c = new OfflineAudioContext(2, s, 44100), p = pult(c, teile, o);
-  for (const n of m.noten) if (o.laut(n.teil) > 0) { const [a, d] = kurz(n, o); ton(c, p.wege[n.teil], k[teile[n.teil].klang], n.m + (o.um || 0), .1 + a / rate, d / rate, GLEICH[teile[n.teil].klang] || .8, o.kammer); }
-  const b = await c.startRendering(); let spitze = .01; for (let i = 0; i < 2; i++) { const x = b.getChannelData(i); for (let j = 0; j < x.length; j++) { const v = Math.abs(x[j]); if (v > spitze) spitze = v; } }
-  return [0, 1].map(i => { const x = b.getChannelData(i), y = new Int16Array(x.length), f = Math.min(6, .89 / spitze) * 32767; for (let j = 0; j < x.length; j++) y[j] = Math.max(-32768, Math.min(32767, Math.round(x[j] * f))); return y; });
+/* Das ganze Stück ausrechnen, so wie es eingestellt ist. In Abschnitten, mehrere gleichzeitig, das geht viel schneller als am Stück. */
+export async function rechne(m, teile, o, stand) {
+  const k = await lade(teile.map(t => t.klang)), rate = o.bpm / 60 * PPQ, R = 44100, n = Math.ceil((m.ende / rate + 2) * R), S = 8, summe = [new Float32Array(n), new Float32Array(n)], stuecke = []; for (const q of m.noten) if (o.laut(q.teil) > 0) { const [a, d] = kurz(q, o), t = .1 + a / rate; (stuecke[Math.floor(t / S)] ||= []).push([q, t, d / rate]); }
+  const l = stuecke.map((q, i) => q && [i, q]).filter(Boolean), ganz = l.length; let fertig = 0; const einer = async () => { for (let x; (x = l.shift());) {
+    const [i, noten] = x, von = i * S, bis = Math.max(...noten.map(([, t, d]) => t + d)) + 3.6, c = new OfflineAudioContext(2, Math.ceil((bis - von) * R), R), p = pult(c, teile, o, true); for (const [q, t, d] of noten) ton(c, p.wege[q.teil], k[teile[q.teil].klang], q.m + (o.um || 0), t - von, d, GLEICH[teile[q.teil].klang] || .8, o.kammer);
+    const b = await c.startRendering(), ab = von * R; for (let h = 0; h < 2; h++) { const y = b.getChannelData(h), z = summe[h], e = Math.min(y.length, n - ab); for (let j = 0; j < e; j++) z[ab + j] += y[j]; } stand?.(++fertig / ganz);
+  } }; await Promise.all([einer(), einer(), einer()]);
+  /* Am Ende einmal gemeinsam durch den Begrenzer */
+  const c = new OfflineAudioContext(2, n, R), b = c.createBuffer(2, n, R), q = c.createBufferSource(); summe.forEach((x, h) => b.copyToChannel(x, h)); summe.length = 0; q.buffer = b; q.connect(begrenzer(c)).connect(c.destination); q.start(); const f = await c.startRendering(); let spitze = .01; for (let h = 0; h < 2; h++) { const x = f.getChannelData(h); for (let j = 0; j < x.length; j++) { const v = Math.abs(x[j]); if (v > spitze) spitze = v; } }
+  return [0, 1].map(h => { const x = f.getChannelData(h), y = new Int16Array(x.length), g = Math.min(6, .89 / spitze) * 32767; for (let j = 0; j < x.length; j++) y[j] = Math.max(-32768, Math.min(32767, Math.round(x[j] * g))); return y; });
 }
 export function alsWAV([l, r]) { const n = l.length, b = new ArrayBuffer(44 + n * 4), v = new DataView(b), t = (o, s) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0))); t(0, 'RIFF'); v.setUint32(4, 36 + n * 4, true); t(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 2, true); v.setUint32(24, 44100, true); v.setUint32(28, 176400, true); v.setUint16(32, 4, true); v.setUint16(34, 16, true); t(36, 'data'); v.setUint32(40, n * 4, true); const x = new Int16Array(b, 44); for (let i = 0; i < n; i++) { x[i * 2] = l[i]; x[i * 2 + 1] = r[i]; } return new Blob([b], { type: 'audio/wav' }); }
-export async function alsMP3([l, r], stand) {
+export async function alsMP3([l, r], stand, mono) {
+  /* Eine einzelne Stimme kommt aus der Mitte, dafür reicht ein Kanal */
+  if (mono) { const m = new Int16Array(l.length); for (let i = 0; i < m.length; i++) m[i] = (l[i] + r[i]) >> 1; l = m; r = null; }
+  try { return await new Promise((ok, nein) => { const w = new Worker(new URL('mp3.js', import.meta.url)); w.onmessage = ({ data }) => { if (data.fertig) { w.terminate(); ok(data.fertig); } else stand?.(data.stand); }; w.onerror = x => { w.terminate(); nein(x); }; w.postMessage({ l, r, kbit: r ? 192 : 112 }); }); } catch { r ||= l; }
   if (!window.lamejs) await new Promise((ok, nein) => { const s = document.createElement('script'); s.src = 'fremd/lame.min.js'; s.onload = ok; s.onerror = () => nein(new Error('Der MP3-Schreiber ließ sich nicht laden.')); document.head.append(s); });
   const e = new window.lamejs.Mp3Encoder(2, 44100, 192), aus = []; for (let i = 0; i < l.length; i += 1152) { const b = e.encodeBuffer(l.subarray(i, i + 1152), r.subarray(i, i + 1152)); if (b.length) aus.push(new Uint8Array(b)); if (i % (1152 * 150) === 0) { stand?.(i / l.length); await new Promise(r => setTimeout(r)); } } const s = e.flush(); if (s.length) aus.push(new Uint8Array(s)); return new Blob(aus, { type: 'audio/mpeg' });
 }

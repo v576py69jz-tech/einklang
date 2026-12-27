@@ -3,7 +3,7 @@
 import { setze, UMRISSE } from './satz.js';
 import { dauer, laenge } from './noten.js';
 import { male } from './papier.js';
-const RAND = 60, esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); let adressen = [];
+let adressen = [];
 const marke = h => `<svg class="marke" viewBox="0 0 1000 ${h}" preserveAspectRatio="none" aria-hidden="true"><g class="schleife"></g><polygon class="lauf"/><g class="klang"></g><polygon class="zeiger"/></svg>`;
 /* Gelesen wird auf einer geraden Kopie, gezeigt wird das Original. Diese Abbildung rechnet Orte hin und zurück. */
 function loese(A, b) { const n = b.length; for (let i = 0; i < n; i++) { let p = i; for (let j = i + 1; j < n; j++) if (Math.abs(A[j][i]) > Math.abs(A[p][i])) p = j; [A[i], A[p]] = [A[p], A[i]]; [b[i], b[p]] = [b[p], b[i]]; for (let j = i + 1; j < n; j++) { const f = A[j][i] / A[i][i]; for (let k = i; k < n; k++) A[j][k] -= f * A[i][k]; b[j] -= f * b[i]; } } const x = Array(n); for (let i = n; i--;) { let s = b[i]; for (let k = i + 1; k < n; k++) s -= A[i][k] * x[k]; x[i] = s / A[i][i]; } return x; }
@@ -26,9 +26,8 @@ export async function maleSeiten(st, bild, feld) {
     const b = Math.round(q.width * d); if (!b || Math.abs((+c.dataset.b || 0) - b) < 3) continue; c.dataset.b = b; const s = st.blatt[+c.dataset.pdf]; try { const n = await male(st.dateien[s.datei], s.nr, b); if (+c.dataset.b !== b || !c.isConnected) continue; c.width = n.width; c.height = n.height; c.getContext('2d').drawImage(n, 0, 0); n.width = 0; } catch (e) { delete c.dataset.b; console.warn(e); }
   }
 }
-export function gesetzt(st, zoom) {
-  const H = 1414, innen = 1000 - RAND * 2, kopf = 92, { bogen, orte } = setze(st, { breite: innen, zoom, hoch: (H - RAND * 2) / zoom, kopf: kopf / zoom });
-  orte.forEach(o => { o.x = RAND + o.x * zoom; o.r = RAND + o.r * zoom; o.sp = o.sp.map(([t, x]) => [t, RAND + x * zoom]); o.y0 = RAND + o.y0 * zoom; o.y1 = RAND + o.y1 * zoom; });
-  return { art: 'satz', orte, kaesten: null, abb: bogen.map(() => ({ hin: gleich, her: gleich })), hoehen: bogen.map(() => H), html: bogen.map((b, i) => `<div class="bogen" data-s="${i}" style="aspect-ratio:1000/${H}"><svg class="satz" viewBox="0 0 1000 ${H}" role="img" aria-label="Noten Seite ${i + 1}">${i ? '' : `<defs>${UMRISSE}</defs><text class="bt" x="500" y="${RAND + 34}">${esc(st.titel)}</text><text class="bv" x="${1000 - RAND}" y="${RAND + 66}">${esc(st.von)}</text>`}<g transform="translate(${RAND},${RAND}) scale(${zoom})">${b}</g>${bogen.length > 1 ? `<text class="bn" x="500" y="${H - 26}">${i + 1}</text>` : ''}</svg>${marke(H)}</div>`).join('') };
+export function gesetzt(st, o = {}) {
+  const H = 1414, { seiten, orte, eng } = setze(st, { H, ...o });
+  return { art: 'satz', eng, orte, kaesten: null, abb: seiten.map(() => ({ hin: gleich, her: gleich })), hoehen: seiten.map(() => H), html: seiten.map((b, i) => `<div class="bogen" data-s="${i}" style="aspect-ratio:1000/${H}"><svg class="satz" viewBox="0 0 1000 ${H}" role="img" aria-label="Partitur Seite ${i + 1}">${i ? '' : `<defs>${UMRISSE}</defs>`}${b}</svg>${marke(H)}</div>`).join('') };
 }
 export const trefferTakt = (b, s, x, y) => { [x, y] = b.abb[s].her(x, y); let nah = -1, d = 60; b.orte.forEach((o, i) => { if (!o || o.seite !== s) return; const w = Math.max(o.x - x, 0, x - o.r) + Math.max(o.y0 - y, 0, y - o.y1); if (w < d) { d = w; nah = i; } }); return nah; };

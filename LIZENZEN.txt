@@ -2,7 +2,9 @@ Einklang, fremde Bestandteile
 
 Instrumentklaenge (klang/): aus TimGM6mb.sf2, (C) 2004 Tim Brechbill, 2010 David Bolton, GNU GPL Version 2.
 Veraendert: einzelne Aufnahmen herausgeschnitten und nachgestimmt. https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
-Notenzeichen (zeichen.js): Umrisse aus FreeSerif, GNU FreeFont, GPL 3 mit Schriftausnahme.
+Notenzeichen (zeichen.js): Umrisse aus Bravura, (C) Steinberg Media Technologies, SIL Open Font License 1.1, siehe schrift/OFL-Bravura.txt.
+Notentext (schrift/notentext*.ttf): Auszug aus Liberation Serif, umbenannt, SIL Open Font License 1.1, siehe schrift/OFL-Notentext.txt.
+Notentitel (schrift/notentitel.ttf): Auszug aus Alegreya SC, umbenannt, SIL Open Font License 1.1, siehe schrift/OFL-Notentitel.txt.
 PDF.js (fremd/pdf): Mozilla, Apache 2.0, siehe LICENSE.txt dort.
 lamejs (fremd/lame.min.js): LGPL.
 Jost und Inter (schrift/): SIL Open Font License 1.1, Texte liegen daneben.

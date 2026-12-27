@@ -20,14 +20,15 @@
 
   <main id="spielen" class="seite">
     <section id="buehne" aria-label="Abspielen">
-      <div class="worte"><h1 id="aussage">Einklang</h1><p id="neben" role="status"></p></div>
+      <div class="worte"><button id="zumachen" aria-label="Stück schließen und speichern"></button><h1 id="aussage">Einklang</h1><p id="neben" role="status"></p></div>
       <div class="spieler"><button id="spiel" class="spiel" aria-label="Abspielen"></button><span class="zeit"><b id="takt"></b><span id="zeit"></span></span>
-        <div id="tempo" role="group" aria-label="Tempo in Vierteln pro Minute"><button data-t="-4" aria-label="Langsamer">−</button><output id="bpm"></output><button data-t="4" aria-label="Schneller">+</button></div></div>
-      <div id="band" role="slider" tabindex="0" aria-label="Stelle im Stück" aria-valuemin="0"><canvas></canvas></div>
-      <div class="werkzeug erw"><button id="fein">Feineinstellung</button><button id="ansicht" hidden>Neu gesetzt</button><button id="aendern" aria-pressed="false">Ändern</button></div>
+        <div id="tempo" role="group" aria-label="Tempo in Vierteln pro Minute"><button data-t="-1" aria-label="Langsamer">−</button><input id="bpm" type="text" inputmode="numeric" maxlength="3" autocomplete="off" enterkeyhint="done" aria-label="Tempo eingeben"><button data-t="1" aria-label="Schneller">+</button></div></div>
+      <div class="strecke"><div id="band" role="slider" tabindex="0" aria-label="Stelle im Stück" aria-valuemin="0"><canvas></canvas></div><button id="ansicht" hidden>Partitur</button><button id="holen" aria-label="Audio und Noten herunterladen">Audio</button></div>
+      <div class="werkzeug erw"><button id="fein">Feineinstellung</button><button id="aendern" aria-pressed="false">Ändern</button></div>
     </section>
     <div id="noten" class="rollt" tabindex="0" aria-label="Notenblatt"></div>
     <div id="stift" hidden></div>
+    <div id="leer" hidden><h1>Kein Stück offen</h1><p>Alles ist gespeichert.</p><button class="wichtig" id="leerwahl">Stück öffnen</button><button class="neben" id="leerneu">Noten laden</button></div>
   </main>
 
   <main id="stuecke" class="seite" hidden>

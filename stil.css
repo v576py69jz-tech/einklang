@@ -2,6 +2,8 @@
    Die Akzentfarbe heißt: hier bist du, das ist gewählt, das klingt gerade. Inhalt ist eckig, was schwebt, ist rund. */
 @font-face{font-family:Jost;src:url(schrift/jost.woff2) format('woff2');font-weight:400 700;font-display:swap}
 @font-face{font-family:Inter;src:url(schrift/inter.woff2) format('woff2');font-weight:400 600;font-display:swap}
+@font-face{font-family:Notentext;src:url(schrift/notentext.ttf);font-display:block}@font-face{font-family:Notentext;src:url(schrift/notentext-fett.ttf);font-weight:700;font-display:block}
+@font-face{font-family:Notentext;src:url(schrift/notentext-kursiv.ttf);font-style:italic;font-display:block}@font-face{font-family:Notentext;src:url(schrift/notentext-fettkursiv.ttf);font-style:italic;font-weight:700;font-display:block}@font-face{font-family:Notentitel;src:url(schrift/notentitel.ttf);font-display:block}
 [data-farbe=petrol]{--dunkel:#082122;--dunkel2:#1B4548;--hell:#E8F0EE;--hell2:#AEC3C0;--akzent:#D0AB63;--l-grund:#F8FAF9;--l-flaeche:#DFE9E7;--l-linie:#CEDBD8;--l-text:#0F2021;--l-leise:#52655F;--d-flaeche:#133738;--d-linie:#24494A}
 [data-farbe=loden]{--dunkel:#0E1E19;--dunkel2:#2D3A2E;--hell:#EFE7D9;--hell2:#B9BFB2;--akzent:#C4A574;--l-grund:#FAF9F6;--l-flaeche:#EAE4D8;--l-linie:#DDD8CC;--l-text:#16211C;--l-leise:#5A615B;--d-flaeche:#212F26;--d-linie:#354236}
 [data-farbe=marine]{--dunkel:#0D1828;--dunkel2:#22354E;--hell:#EBF0F5;--hell2:#B1BECC;--akzent:#A9B7C6;--l-grund:#F8F9FB;--l-flaeche:#E1E7EE;--l-linie:#D2DAE3;--l-text:#121B27;--l-leise:#546170;--d-flaeche:#1A293F;--d-linie:#2B3D56}
@@ -32,11 +34,13 @@ button,input,select{font:inherit;color:inherit;border-radius:0}button{cursor:poi
 #modus{position:absolute;z-index:3;top:10px;right:calc(var(--rand) + 34px);display:flex;color:var(--hell)}
 #modus button{position:relative;padding:0 11px;font-size:17px;font-weight:500;color:var(--hell2)}#modus [aria-checked=true]{color:var(--akzent);font-weight:700}#modus [aria-checked=true]::after{content:'';position:absolute;left:11px;right:11px;bottom:4px;height:5px;background:var(--akzent)}
 #rad{position:absolute;z-index:3;top:10px;right:calc(var(--rand) - 10px);width:46px;padding:0;display:grid;place-items:center;color:var(--hell2)}
-body:not([data-seite=spielen]) #modus{display:none}body[data-modus=auto] .erw{display:none!important}
+body:not([data-seite=spielen]) #modus{display:none}#leer h1{font-size:30px}body[data-modus=auto] .erw{display:none!important}
 /* Bühne: niedrig, damit das Blatt den Platz bekommt */
 #buehne{flex:none;background:var(--dunkel2);color:var(--hell);display:flex;flex-direction:column}
-.worte{padding:6px calc(var(--rand) + 200px) 0 var(--rand);min-height:54px;display:flex;flex-direction:column;justify-content:center}#buehne h1{font-size:20px;line-height:1.15;letter-spacing:-.005em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;hyphens:none}#neben{display:none}.aendert #neben{display:block;font-size:14px;margin-top:2px;color:#F4B0A5}
-#band{height:28px;margin:0 var(--rand);cursor:pointer;touch-action:pan-y}#band canvas{display:block;width:100%;height:100%}
+.worte{padding:6px calc(var(--rand) + 200px) 0 calc(var(--rand) + 28px);position:relative;min-height:54px;display:flex;flex-direction:column;justify-content:center}#buehne h1{font-size:20px;line-height:1.15;letter-spacing:-.005em;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;hyphens:none}#neben{display:none}.aendert #neben{display:block;font-size:14px;margin-top:2px;color:#F4B0A5}
+#zumachen{position:absolute;left:calc(var(--rand) - 14px);top:10px;width:46px;height:46px;min-height:0;padding:0;background:none;color:var(--hell2)}#zumachen::before,#zumachen::after{content:'';position:absolute;left:13px;top:22px;width:20px;height:2.4px;background:currentColor;transform:rotate(45deg)}#zumachen::after{transform:rotate(-45deg)}
+.strecke{display:flex;align-items:center;gap:8px;padding:0 var(--rand);margin-bottom:6px}.strecke button{flex:none;min-height:40px;padding:0 12px;font-size:16px;background:var(--dunkel);color:var(--hell)}#holen{display:flex;align-items:center;gap:7px}#holen::before,.hol::before{content:'';width:15px;height:17px;background:currentColor;clip-path:polygon(42% 0,58% 0,58% 48%,80% 28%,92% 40%,50% 78%,8% 40%,20% 28%,42% 48%,42% 100%,0 100%,0 88%,100% 88%,100% 100%,42% 100%)}
+#band{flex:1;min-width:0;height:40px;cursor:pointer;touch-action:pan-y}#band canvas{display:block;width:100%;height:100%}
 .spieler{display:flex;align-items:center;gap:12px;padding:6px var(--rand) 4px}
 .spiel{flex:none;width:52px;height:52px;padding:0;background:var(--hell);color:var(--dunkel);display:grid;place-items:center}
 .spiel::before{content:'';width:22px;height:24px;background:currentColor;clip-path:polygon(8% 0,100% 50%,8% 100%)}
@@ -44,7 +48,7 @@ body:not([data-seite=spielen]) #modus{display:none}body[data-modus=auto] .erw{di
 .spiel[data-warte]::before{width:26px;height:6px;clip-path:none;animation:warte 1s steps(3,jump-none) infinite}@keyframes warte{from{transform:scaleX(.24);transform-origin:left}to{transform:scaleX(1);transform-origin:left}}
 .spiel[data-an]{background:var(--akzent)}
 .zeit{flex:1;font:500 14px/1.3 Inter,system-ui,sans-serif;color:var(--hell2);font-variant-numeric:tabular-nums;white-space:nowrap}.zeit b{display:block;font:700 18px/1.2 Jost,system-ui,sans-serif;color:var(--hell)}
-#tempo,.schritt{flex:none;display:flex;align-items:center}#tempo button,.schritt button{width:48px;min-height:48px;padding:0;font-size:26px;line-height:1}#tempo button{background:var(--dunkel);color:var(--hell)}#tempo output{width:52px;text-align:center;font-size:21px;font-variant-numeric:tabular-nums}
+#tempo,.schritt{flex:none;display:flex;align-items:center}#tempo button,.schritt button{width:48px;min-height:48px;padding:0;font-size:26px;line-height:1}#tempo button{background:var(--dunkel);color:var(--hell)}#bpm{width:52px;height:48px;padding:0;border:0;border-radius:0;background:none;color:inherit;text-align:center;font:700 21px Jost,system-ui,sans-serif;-webkit-appearance:none;appearance:none}#bpm:focus{outline:2px solid var(--akzent);outline-offset:-4px}#tempo button{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
 .werkzeug{display:flex;gap:10px;padding:2px var(--rand) 12px}.werkzeug button{flex:1 1 auto;min-height:44px;font-size:17px;background:var(--dunkel);color:var(--hell);white-space:nowrap;padding:0 8px}.werkzeug [aria-pressed=true]{background:var(--akzent);color:var(--dunkel)}
 /* Notenblatt: Papier bleibt weiß, in jeder Farbwelt und auch im Dunkeln */
 #noten{position:relative;overflow:auto;scroll-snap-type:x mandatory;scrollbar-width:none;background:var(--flaeche);touch-action:pan-x pan-y}#noten::-webkit-scrollbar{display:none}#noten.nah{scroll-snap-type:none}#noten:focus-visible{outline-offset:-3px}
@@ -55,8 +59,7 @@ body:not([data-seite=spielen]) #modus{display:none}body[data-modus=auto] .erw{di
 .marke .lauf{fill:var(--an);opacity:.13;mix-blend-mode:multiply}.marke .zeiger{fill:var(--an)}.marke .schleife polygon{fill:var(--an);opacity:.1}
 /* Die gerade klingenden Noten färben sich: Schwarz wird Farbe, Weiß bleibt Weiß */
 .marke .klang polygon{fill:var(--an);mix-blend-mode:screen}
-.satz .lauf{display:none}.li{stroke:currentColor;stroke-width:.9;opacity:.75;fill:none}.st,.hals{stroke:currentColor;stroke-width:1.3;fill:none}.di{stroke:currentColor;stroke-width:4;fill:none}
-.tx{font:500 13px Inter;text-anchor:middle}.nm{font:600 13px Inter}.nr,.kl{font:500 12px Inter;opacity:.8}.g8{font:italic 700 19px Georgia,"Times New Roman",serif;text-anchor:middle}.zs{font:700 25px Jost;text-anchor:middle}.tr{font:600 12px Inter;text-anchor:middle}.bt{font:700 30px Jost;text-anchor:middle}.bv{font:500 16px Inter;text-anchor:end}.bn{font:500 15px Inter;text-anchor:middle}
+.li{stroke:currentColor;fill:none}.nt{font-family:Notentext,"Times New Roman",serif;font-kerning:none;font-variant-ligatures:none}.nt.b{font-weight:700}.nt.i,.nt.bi{font-style:italic}.nt.bi{font-weight:700}.nt.t{font-family:Notentitel,"Times New Roman",serif}
 .takt{fill:none}.aendert .takt.schief{fill:#F6D5CF;fill-opacity:.75}
 .n.an,.n.gewaehlt{color:var(--an);fill:var(--an)}
 :root{--an:#0B6FA4}[data-farbe=loden]{--an:#A15C00}[data-farbe=petrol]{--an:#9A5B00}[data-farbe=marine]{--an:#1E5FB8}[data-farbe=bordeaux]{--an:#B3261E}[data-farbe=anthrazit]{--an:#B84A0E}
@@ -64,7 +67,9 @@ body:not([data-seite=spielen]) #modus{display:none}body[data-modus=auto] .erw{di
 /* Listen */
 .stueck{display:flex;align-items:center;border-bottom:1px solid var(--linie);position:relative}.stueck.ist{background:var(--flaeche)}
 .stueck .auf{flex:1;text-align:left;padding:14px 8px 14px var(--rand);font:400 16px/1.35 Inter,system-ui,sans-serif;color:var(--leise)}.stueck b{display:block;font:700 22px/1.15 Jost,'Century Gothic',system-ui,sans-serif;color:var(--text);margin-bottom:4px;overflow-wrap:anywhere}
-.mehr{flex:none;align-self:stretch;width:calc(var(--rand) + 44px);padding:0 calc(var(--rand) - 8px) 0 0;display:grid;place-items:center}.mehr::before{content:'';width:22px;height:4px;background:radial-gradient(circle,currentColor 2px,transparent 2.4px) 0 0/9px 4px}
+.hol{flex:none;align-self:stretch;width:48px;padding:0;display:grid;place-items:center}.ziele button{position:relative;isolation:isolate}.ziele .laeuft::before{content:'';position:absolute;z-index:-1;inset:0;background:var(--akzent);opacity:.28;transform:scaleX(var(--w,0));transform-origin:left;transition:transform .2s}
+#leer{display:grid;gap:12px;align-content:center;justify-items:stretch;width:min(420px,100% - 2*var(--rand));margin:auto;text-align:center}#leer[hidden]{display:none}#leer p{color:var(--leise);margin-bottom:10px}[data-leer] :is(#buehne,#noten,#modus,#stift){display:none!important}
+.mehr{flex:none;align-self:stretch;width:calc(var(--rand) + 44px);padding:0 calc(var(--rand) - 8px) 0 0;display:grid;place-items:center}.mehr::before{content:'';width:24px;height:4px;background:radial-gradient(circle,currentColor 1.8px,transparent 2.3px) 0 0/8px 4px}
 #laden{flex:none;width:auto;margin:12px var(--rand) calc(var(--platz) + 2px)}
 #stuecke .rollt{padding-bottom:12px}
 /* Stimmen: Die Zeile ist der Regler, ihre Füllung ist die Lautstärke */
@@ -76,12 +81,12 @@ body:not([data-seite=spielen]) #modus{display:none}body[data-modus=auto] .erw{di
 .flaechenregler input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer;touch-action:pan-y}.flaechenregler:focus-within{outline:3px solid var(--text);outline-offset:2px}
 /* Leiste */
 #leiste{position:absolute;z-index:4;left:50%;bottom:var(--lu);transform:translateX(-50%);width:min(calc(100% - 28px),380px);height:var(--lh);padding:5px;border-radius:99px;display:grid;grid-template-columns:1fr 1fr 1fr;background:var(--dunkel2);color:var(--hell2);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hell) 17%,transparent),0 6px 20px rgba(0,0,0,.28)}
-#leiste a{position:relative;display:grid;place-items:center;border-radius:99px;text-decoration:none;font-weight:500;font-size:17px;line-height:1;color:inherit}#leiste a[aria-current]{font-size:18px;color:var(--hell)}#leiste a[aria-current]::after{content:'';position:absolute;left:calc(50% - 16px);width:32px;bottom:5px;height:4px;background:var(--akzent)}
+#leiste a{position:relative;display:grid;place-items:center;border-radius:99px;text-decoration:none;font-weight:500;font-size:17px;line-height:1;color:inherit}#leiste a[aria-current]{font-size:18px;background:var(--akzent);color:var(--dunkel)}
 /* Fenster */
 dialog{border:0;padding:0;margin:auto auto 0;width:100%;max-width:640px;max-height:92dvh;background:var(--grund);color:var(--text);border-radius:28px 28px 0 0;overflow:hidden}dialog[open]{display:flex}dialog::backdrop{background:rgba(0,0,0,.5)}
 #blattinhalt{flex:1;overflow-y:auto;padding:28px var(--rand) 24px;display:grid;gap:22px;align-content:start}#blattinhalt>.wichtig{margin-top:4px}
 .block{display:grid;gap:10px}.zeile{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:52px;border-top:1px solid var(--linie);padding:6px 0}.zeile>span:first-child,.zeile>label{font-weight:600}.zeile small{display:block;font:400 15px/1.35 Inter,system-ui,sans-serif;color:var(--leise)}
-.schritt button{background:var(--flaeche)}.schritt output{min-width:84px;text-align:center;font-size:19px;font-variant-numeric:tabular-nums}
+.schritt button{background:var(--flaeche)}.schritt output{width:84px;text-align:center;font-size:19px;font-variant-numeric:tabular-nums}
 .schalter{flex:none;width:64px;min-height:38px;height:38px;border-radius:99px;background:var(--flaeche);position:relative;padding:0;box-shadow:inset 0 0 0 2px var(--linie)}.schalter::before{content:'';position:absolute;top:5px;left:5px;width:28px;height:28px;border-radius:50%;background:var(--leise);transition:transform .16s}.schalter[aria-checked=true]{background:var(--akzent);box-shadow:none}.schalter[aria-checked=true]::before{transform:translateX(26px);background:var(--dunkel)}
 .gross{display:grid;gap:2px}.gross button{display:block;width:100%;text-align:left;padding:14px 18px;font-size:22px;line-height:1.2;background:var(--flaeche)}.gross small{display:block;font:400 16px/1.35 Inter,system-ui,sans-serif;color:var(--leise);margin-top:3px}.gross button:active small{color:inherit}.gross button:disabled{opacity:.55}
 .zwei{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -93,9 +98,9 @@ textarea{width:100%;border:0;border-bottom:3px solid var(--text);background:none
 input[type=text]{width:100%;border:0;border-bottom:3px solid var(--text);background:none;padding:8px 0;font-size:20px;outline-offset:4px}
 .fehlersatz{color:var(--fehler);font-weight:500}
 #meldung{position:fixed;z-index:9;left:50%;bottom:calc(var(--platz) + 6px);transform:translateX(-50%);width:max-content;max-width:min(92vw,520px);background:var(--dunkel);color:var(--hell);padding:14px 22px;border-radius:26px;font-size:16px;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--hell) 22%,transparent),0 8px 26px rgba(0,0,0,.3)}
-.aendert #band,.aendert .spieler,.aendert #fein{display:none!important}.aendert .werkzeug{padding-top:8px}
+.aendert .strecke,.aendert .spieler,.aendert #fein{display:none!important}.aendert .werkzeug{padding-top:8px}
 @media(min-width:820px){
-  #buehne{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto;grid-template-rows:auto auto;align-items:center;column-gap:20px;padding:8px 230px 6px var(--rand)}.worte{padding:0;min-height:0}#buehne h1{font-size:23px}.spieler{padding:4px 0}#band{margin:0;grid-column:1/3}.werkzeug{padding:0;grid-column:1/3;margin-bottom:4px}.werkzeug button{flex:0 0 auto;padding:0 18px}
+  #buehne{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto;grid-template-rows:auto auto;align-items:center;column-gap:20px;padding:8px 230px 6px var(--rand)}.worte{padding:0 0 0 38px;min-height:46px}#zumachen{left:-14px;top:0}#buehne h1{font-size:23px}.spieler{padding:4px 0}.strecke{padding:0;margin:0;grid-column:1/3}.werkzeug{padding:0;grid-column:1/3;margin-bottom:4px}.werkzeug button{flex:0 0 auto;padding:0 18px}
   #sliste{display:grid;grid-template-columns:1fr 1fr;align-content:start}#laden{width:min(480px,90%);align-self:center}#mliste{width:100%;max-width:860px}
   dialog{margin:12px 12px 12px auto;max-height:none;height:calc(100dvh - 24px);max-width:520px;border-radius:28px}
 }
@@ -103,18 +108,18 @@ input[type=text]{width:100%;border:0;border-bottom:3px solid var(--text);backgro
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* Klar: die nüchterne Fassung. Weiße Leisten, schwarze Schrift, ein Blau nur für das, was gerade gilt. Die Noten sind das Einzige, was auffällt. */
-:root[data-farbe=klar]{--dunkel:#EDEDEB;--dunkel2:#FFFFFF;--hell:#171717;--hell2:#5E5E5C;--akzent:#1B5E9E;--l-grund:#FFFFFF;--l-flaeche:#EDEDEB;--l-linie:#DDDDDA;--l-text:#171717;--l-leise:#5E5E5C;--an:#1B5E9E;--strich:#DDDDDA;--tisch:#E4E4E1}
-:root[data-farbe=klar][data-licht=dunkel]{--dunkel:#2C2C2C;--dunkel2:#1B1B1B;--hell:#F1F1EF;--hell2:#ADADAA;--akzent:#8DBBE6;--grund:#141414;--flaeche:#282828;--linie:#363636;--strich:#363636;--tisch:#0E0E0E}
-@media(prefers-color-scheme:dark){:root[data-farbe=klar]:not([data-licht=hell]){--dunkel:#2C2C2C;--dunkel2:#1B1B1B;--hell:#F1F1EF;--hell2:#ADADAA;--akzent:#8DBBE6;--grund:#141414;--flaeche:#282828;--linie:#363636;--strich:#363636;--tisch:#0E0E0E}}
+:root[data-farbe=klar]{--dunkel:#EDEDEB;--dunkel2:#FFFFFF;--hell:#171717;--hell2:#5E5E5C;--akzent:#1B5E9E;--aufakz:#FFFFFF;--l-grund:#FFFFFF;--l-flaeche:#EDEDEB;--l-linie:#DDDDDA;--l-text:#171717;--l-leise:#5E5E5C;--an:#1B5E9E;--strich:#DDDDDA;--tisch:#E4E4E1}
+:root[data-farbe=klar][data-licht=dunkel]{--dunkel:#2C2C2C;--dunkel2:#1B1B1B;--hell:#F1F1EF;--hell2:#ADADAA;--akzent:#8DBBE6;--aufakz:#121212;--grund:#141414;--flaeche:#282828;--linie:#363636;--strich:#363636;--tisch:#0E0E0E}
+@media(prefers-color-scheme:dark){:root[data-farbe=klar]:not([data-licht=hell]){--dunkel:#2C2C2C;--dunkel2:#1B1B1B;--hell:#F1F1EF;--hell2:#ADADAA;--akzent:#8DBBE6;--aufakz:#121212;--grund:#141414;--flaeche:#282828;--linie:#363636;--strich:#363636;--tisch:#0E0E0E}}
 [data-farbe=klar] :is(h1,h2,h3,button,output,.zeit b,.stueck b,.messung b,#leiste a){font-family:Inter,system-ui,sans-serif;font-weight:600;letter-spacing:-.01em}
-[data-farbe=klar] :is(button,output){font-size:16px}[data-farbe=klar] :is(#tempo,.schritt) button{font-size:22px}[data-farbe=klar] .wichtig{font-size:18px;min-height:54px}
-[data-farbe=klar] :is(#buehne,.kopf){box-shadow:inset 0 -1px 0 var(--strich)}[data-farbe=klar] .kopf h1{font-size:clamp(28px,7.4vw,40px)}[data-farbe=klar] #buehne h1{font-size:17px}[data-farbe=klar] :is(#modus button,#leiste a){font-weight:500;font-size:15px}[data-farbe=klar] :is(#modus [aria-checked=true],#leiste a[aria-current]){font-weight:600;font-size:15px;color:var(--hell)}[data-farbe=klar] #modus [aria-checked=true]::after{height:2px}[data-farbe=klar] #leiste a[aria-current]::after{height:2px;bottom:7px}
+[data-farbe=klar] :is(button,output,#bpm){font-size:16px}[data-farbe=klar] #bpm{font-family:Inter,system-ui,sans-serif;font-weight:600;font-size:19px}[data-farbe=klar] .strecke button{font-size:15px}[data-farbe=klar] :is(#tempo,.schritt) button{font-size:22px}[data-farbe=klar] .wichtig{font-size:18px;min-height:54px}
+[data-farbe=klar] :is(#buehne,.kopf){box-shadow:inset 0 -1px 0 var(--strich)}[data-farbe=klar] .kopf h1{font-size:clamp(28px,7.4vw,40px)}[data-farbe=klar] #buehne h1{font-size:17px}[data-farbe=klar] :is(#modus button,#leiste a){font-weight:500;font-size:15px}[data-farbe=klar] #modus [aria-checked=true]{font-weight:600;font-size:15px;color:var(--hell)}[data-farbe=klar] #leiste a[aria-current]{font-weight:600;font-size:15px;color:var(--aufakz)}[data-farbe=klar] #modus [aria-checked=true]::after{height:2px}
 [data-farbe=klar] #noten{background:var(--tisch)}[data-farbe=klar] #leiste{box-shadow:0 0 0 1px var(--strich),0 4px 16px rgba(0,0,0,.12)}[data-farbe=klar] .stueck b,[data-farbe=klar] .teil h3{font-size:18px}
 [data-farbe=klar] .flaechenregler{height:30px}[data-farbe=klar] .flaechenregler i{background:var(--hell2)!important}[data-farbe=klar] h2{font-size:26px}[data-farbe=klar] #aussage{font-family:Inter,system-ui,sans-serif}
 
 /* Quer: Bedienung rechts, damit das Blatt die volle Höhe bekommt */
 @media(min-width:900px) and (orientation:landscape){
   #spielen:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) 296px;grid-template-rows:minmax(0,1fr) auto}#buehne{grid-column:2;grid-row:1/3;display:flex;align-items:stretch;padding:68px 20px 90px;box-shadow:inset 1px 0 0 var(--strich,transparent)!important}#noten{grid-column:1;grid-row:1}#stift{grid-column:1;grid-row:2;margin:0}
-  .worte{padding:0;margin-bottom:18px}#buehne h1{font-size:24px!important;-webkit-line-clamp:4}.spieler{flex-wrap:wrap;padding:0;gap:14px}#tempo{width:100%}#tempo output{flex:1}#band{margin:14px 0}.werkzeug{flex-direction:column}
+  .worte{padding:0;margin-bottom:18px;position:static}#zumachen{left:8px;top:10px}#buehne{position:relative}#buehne h1{font-size:24px!important;-webkit-line-clamp:4}.spieler{flex-wrap:wrap;padding:0;gap:14px}#tempo{width:100%}#bpm{flex:1;min-width:0}.strecke{flex-wrap:wrap;gap:10px;padding:0;margin:8px 0 10px}#band{flex:1 0 100%}.strecke button{flex:1;min-height:46px;justify-content:center}.werkzeug{flex-direction:column}
   body[data-seite=spielen] #leiste{left:auto;right:14px;transform:none;width:268px}body[data-seite=spielen] #modus{right:58px}body[data-seite=spielen] #rad{right:10px}[data-farbe] body[data-seite=spielen] #leiste a{font-size:14px}
 }

@@ -9,6 +9,12 @@ export const soll = t => 3840 * t.zeit[0] / t.zeit[1];
 export const summe = st => st.reduce((s, e) => s + dauer(e), 0);
 export const laenge = t => Math.max(0, ...t.sys.flatMap(s => s.st.map(summe))) || soll(t);
 /* Ein Takt geht nicht auf, wenn eine Stimme mehr oder weniger Zeit füllt, als die Taktart sagt. Auftakt und Schlusstakt dürfen kürzer sein. */
+/* Gedruckte Taktzahlen: ein Auftakt zählt nicht mit, ein über den Zeilenumbruch geteilter Takt ist ein einziger */
+const gemerkteNummern = new WeakMap();
+export function geteilt(s, i) { const a = s.takte[i], b = s.takte[i + 1]; if (!a || !b || a.zu || b.auf || a.tonart !== b.tonart || String(a.zeit) !== String(b.zeit) || String(a.volta) !== String(b.volta)) return false; const v = soll(a), la = laenge(a), lb = laenge(b); return la > 0 && lb > 0 && la < v - 3 && Math.abs(la + lb - v) < 3 && !(i === 0 && s.takte.length > 2 && Math.abs(laenge(s.takte[1]) - v) < 3) && (!a.feld || !b.feld || a.feld.zeile !== b.feld.zeile || a.feld.seite !== b.feld.seite); }
+export function nummern(s) { const da = gemerkteNummern.get(s.takte); if (da?.length === s.takte.length) return da; const n = []; let k = laenge(s.takte[0]) < soll(s.takte[0]) - 3 && !geteilt(s, 0) && s.takte.length > 1 ? 0 : 1; for (let i = 0; i < s.takte.length; i++) { n.push(k); if (geteilt(s, i)) n.push(k), i++; k++; } gemerkteNummern.set(s.takte, n); return n; }
+/* Geht die Silbe dieser Strophe im nächsten Ton weiter? */
+export const weiter = (e, z = 0) => e.tv ? !!e.tv[z] : !z && !!e.tr;
 export function schief(s, i) {
   const t = s.takte[i], voll = soll(t), rand = i === 0 || i === s.takte.length - 1 || t.zu || t.auf || s.takte[i - 1]?.zu, l = laenge(t); if (l > voll + 2) return true; if (l > voll - 3 || rand) return false;
   /* Über den Zeilenumbruch geteilte Takte gehören zusammen */
@@ -124,7 +130,7 @@ export function ausXML(text, name = '', felder = null) {
           if (e.querySelector('rest[measure=yes]')) Object.assign(ev, { leer: 1, ganz: 1, d: Math.round(d) }); if (!n && e.getAttribute('print-object') === 'no') Object.assign(ev, { leer: 1, ganz: 0, d: Math.round(d) });
           if (e.querySelector('unpitched')) Object.assign(ev, { leer: 1, d: Math.round(d) }); if (e.querySelector('fermata')) ev.fe = 1; if (e.querySelector('staccato')) ev.st = 1;
           if (felder) ev.b = [feld]; if (!ev.leer && Math.abs(dauer(ev) - d) > 3) ev.echt = Math.round(d);
-          const ly = [...e.children].filter(x => x.nodeName === 'lyric'); if (ly.length) { ev.t = ly.slice(0, 4).map(x => [...x.children].filter(y => y.nodeName === 'text').map(y => y.textContent).join(' ')); ev.tr = /begin|middle/.test(q(ly[0], 'syllabic')); }
+          const ly = [...e.children].filter(x => x.nodeName === 'lyric'); if (ly.length) { ev.t = ly.slice(0, 4).map(x => [...x.children].filter(y => y.nodeName === 'text').map(y => y.textContent).join(' ')); const tv = ly.slice(0, 4).map(x => /begin|middle/.test(q(x, 'syllabic'))); ev.tr = tv[0]; if (tv.length > 1) ev.tv = tv; }
           const k = stimmen[sy]; if (!k.has(vo)) k.set(vo, []); k.get(vo).push({ t: Math.round(jetzt), d: Math.round(d), ev }); letzte = ev; jetzt += d; ende = Math.max(ende, jetzt);
         }
       }
@@ -198,7 +204,8 @@ export async function ausMXL(puffer) {
 
 /* ---------- Schreiben: MusicXML und MIDI ---------- */
 const x = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-export function alsXML(s) {
+function silbenArt(s) { const m = new Map(); s.takte[0].sys.forEach((_, i) => { for (let v = 0; v < 4; v++) { const war = []; for (const t of s.takte) for (const e of t.sys[i].st[v] || []) { if (!e.t) continue; m.set(e, e.t.map((w, z) => { if (!w) return null; const g = weiter(e, z), a = war[z] ? g ? 'middle' : 'end' : g ? 'begin' : 'single'; war[z] = g; return a; })); } } }); return m; }
+export function alsXML(s) { const silbig = silbenArt(s);
   let vor = 0; const teile = s.teile.map((p, pi) => {
     const a = vor; vor += p.sys; const gebunden = new Set(); let zeit = '', ton = null, schl = '';
     return `<part id="P${pi + 1}">` + s.takte.map((t, mi) => {
@@ -216,7 +223,7 @@ export function alsXML(s) {
           const art = `<type>${TN[e.typ]}</type>${'<dot/>'.repeat(e.p || 0)}`, tm = e.tu ? `<time-modification><actual-notes>${e.tu[0]}</actual-notes><normal-notes>${e.tu[1]}</normal-notes></time-modification>` : '', zus = (e.fe ? '<fermata/>' : '') + (e.st ? '<articulations><staccato/></articulations>' : '');
           if (!e.n.length) { o += `<note><rest/><duration>${d}</duration>${fuss}${art}${tm}${sys}</note>`; continue; }
           e.n.forEach((n, i) => { const k = si + ':' + midi(n), ab = gebunden.has(k), an = n[3]; if (an) gebunden.add(k); else gebunden.delete(k); const ties = (ab ? '<tie type="stop"/>' : '') + (an ? '<tie type="start"/>' : '');
-            o += `<note>${i ? '<chord/>' : ''}<pitch><step>${NAMEN[n[0]]}</step>${n[1] ? `<alter>${n[1]}</alter>` : ''}<octave>${n[2]}</octave></pitch><duration>${d}</duration>${ties}${fuss}${art}${tm}${sys}${ties || zus && !i ? `<notations>${ties.replace(/<tie /g, '<tied ')}${i ? '' : zus}</notations>` : ''}${!i && e.t ? e.t.map((w, k) => w ? `<lyric number="${k + 1}"><syllabic>${e.tr ? 'begin' : 'single'}</syllabic><text>${x(w)}</text></lyric>` : '').join('') : ''}</note>`; });
+            o += `<note>${i ? '<chord/>' : ''}<pitch><step>${NAMEN[n[0]]}</step>${n[1] ? `<alter>${n[1]}</alter>` : ''}<octave>${n[2]}</octave></pitch><duration>${d}</duration>${ties}${fuss}${art}${tm}${sys}${ties || zus && !i ? `<notations>${ties.replace(/<tie /g, '<tied ')}${i ? '' : zus}</notations>` : ''}${!i && e.t ? e.t.map((w, k) => w ? `<lyric number="${k + 1}"><syllabic>${silbig.get(e)?.[k] || 'single'}</syllabic><text>${x(w)}</text></lyric>` : '').join('') : ''}</note>`; });
         }
       })); if (t.zu || t.volta && String(s.takte[mi + 1]?.volta) !== String(t.volta) || mi === s.takte.length - 1) o += `<barline location="right">${t.zu || mi === s.takte.length - 1 ? '<bar-style>light-heavy</bar-style>' : ''}${t.volta && String(s.takte[mi + 1]?.volta) !== String(t.volta) ? `<ending number="${t.volta}" type="stop"/>` : ''}${t.zu ? '<repeat direction="backward"/>' : ''}</barline>`;
       return o + '</measure>';
