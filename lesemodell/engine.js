@@ -23,7 +23,7 @@ let modelCache = null; // the cache of the current model version
 const sessions = {};
 let webgpuUsable = null;
 
-async function loadOrt() {
+export async function loadOrt() {
 	if (!ort) {
 		ort = await import("../fremd/ort/ort.wasm.min.mjs");
 		ort.env.wasm.wasmPaths = new URL("../fremd/ort/", import.meta.url).href;

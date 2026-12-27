@@ -50,11 +50,11 @@ body:not([data-seite=spielen]) #modus{display:none}body[data-modus=auto] .erw{di
 #noten{position:relative;overflow:auto;scroll-snap-type:x mandatory;scrollbar-width:none;background:var(--flaeche);touch-action:pan-x pan-y}#noten::-webkit-scrollbar{display:none}#noten.nah{scroll-snap-type:none}#noten:focus-visible{outline-offset:-3px}
 .stapel{display:flex;width:max-content;min-height:100%}
 .platz{flex:none;width:var(--platzbreite);display:flex;justify-content:center;align-items:flex-start;padding-top:8px;scroll-snap-align:start}.nah .platz{padding-bottom:var(--platz)}
-.bogen{position:relative;flex:none;width:var(--bw);background:#fff;color:#111;box-shadow:0 1px 5px rgba(0,0,0,.22);cursor:pointer}.bogen img,.bogen svg{position:absolute;inset:0;width:100%;height:100%;display:block}.bogen img{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none}
+.bogen{position:relative;flex:none;width:var(--bw);background:#fff;color:#111;box-shadow:0 1px 5px rgba(0,0,0,.22);cursor:pointer}.bogen img,.bogen svg,.bogen canvas{position:absolute;inset:0;width:100%;height:100%;display:block}.bogen img{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;pointer-events:none}
 .bogen .satz{fill:currentColor}.bogen text{user-select:none;-webkit-user-select:none}.marke{pointer-events:none}
-.marke .lauf{fill:var(--an);opacity:.13;mix-blend-mode:multiply}.marke .zeiger{fill:var(--an)}.marke .schleife rect{fill:var(--an);opacity:.1}
+.marke .lauf{fill:var(--an);opacity:.13;mix-blend-mode:multiply}.marke .zeiger{fill:var(--an)}.marke .schleife polygon{fill:var(--an);opacity:.1}
 /* Die gerade klingenden Noten färben sich: Schwarz wird Farbe, Weiß bleibt Weiß */
-.marke .klang rect{fill:var(--an);mix-blend-mode:screen}
+.marke .klang polygon{fill:var(--an);mix-blend-mode:screen}
 .satz .lauf{display:none}.li{stroke:currentColor;stroke-width:.9;opacity:.75;fill:none}.st,.hals{stroke:currentColor;stroke-width:1.3;fill:none}.di{stroke:currentColor;stroke-width:4;fill:none}
 .tx{font:500 13px Inter;text-anchor:middle}.nm{font:600 13px Inter}.nr,.kl{font:500 12px Inter;opacity:.8}.zs{font:700 25px Jost;text-anchor:middle}.tr{font:600 12px Inter;text-anchor:middle}.bt{font:700 30px Jost;text-anchor:middle}.bv{font:500 16px Inter;text-anchor:end}.bn{font:500 15px Inter;text-anchor:middle}
 .takt{fill:none}.aendert .takt.schief{fill:#F6D5CF;fill-opacity:.75}

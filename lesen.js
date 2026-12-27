@@ -1,6 +1,8 @@
 /* Fotos und PDF, zwei Wege:
    1. copista, ein offenes Lesemodell, rechnet im Browser. Es kommt einmal von Hugging Face und bleibt dann auf dem Gerät.
    2. In Claude sind fremde Adressen gesperrt, dort liest Claude selbst. */
+import { dokument, male, textzeilen } from './papier.js';
+import { titelAus, textAn, silbenAus } from './titel.js';
 import { ausKurz, ausXML, anhaengen, richte, teilbar, teileAuf, benenne } from './noten.js';
 const AUFTRAG = `Du liest eine gedruckte Notenseite und schreibst sie exakt ab. Schreibe nur, was gedruckt ist. Verlass dich nicht auf dein Gedächtnis, auch wenn du das Stück kennst, denn Tonart und Satz können abweichen.
 
@@ -22,14 +24,16 @@ Antworte nur mit JSON:
 - Kannst du etwas nicht lesen, setze eine Pause in passender Länge. Steht auf dem Bild keine Notenschrift, antworte {"systeme":[]}.`;
 let sample; export const inClaude = () => !!window.claude;
 export const kannLesen = async () => { if (!inClaude()) return typeof Worker === 'function' && typeof WebAssembly === 'object'; try { sample ??= await window.claude?.use?.('sample') ?? null; return !!sample && !!(await sample.limits()).images; } catch { return false; } };
-async function alsBild(quelle, b, h) { const f = Math.min(1, (inClaude() ? 2400 : 3500) / Math.max(b, h)), c = document.createElement('canvas'); c.width = Math.round(b * f); c.height = Math.round(h * f); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(quelle, 0, 0, c.width, c.height); return new Promise((ok, nein) => c.toBlob(x => x ? ok(x) : nein(new Error('Das Bild ist zu groß.')), 'image/jpeg', .9)); }
-/* Datei → Liste von Seitenbildern */
-export async function seitenAus(datei) {
-  if (/pdf$/i.test(datei.type) || /\.pdf$/i.test(datei.name)) {
-    const pdf = await import('./fremd/pdf/pdf.min.mjs'); pdf.GlobalWorkerOptions.workerSrc = new URL('fremd/pdf/pdf.worker.min.mjs', document.baseURI).href; let d; try { d = await pdf.getDocument({ data: await datei.arrayBuffer() }).promise; } catch { throw new Error('Diese PDF lässt sich nicht öffnen.'); }
-    const aus = []; for (let i = 1; i <= Math.min(d.numPages, 20); i++) { const s = await d.getPage(i), v0 = s.getViewport({ scale: 1 }), v = s.getViewport({ scale: (inClaude() ? 2400 : 3300) / Math.max(v0.width, v0.height) }), c = document.createElement('canvas'); c.width = v.width; c.height = v.height; await s.render({ canvasContext: c.getContext('2d'), viewport: v }).promise; aus.push(await alsBild(c, c.width, c.height)); c.width = 0; } return aus;
+async function alsBild(quelle, b, h, max = 2400) { const f = Math.min(1, max / Math.max(b, h)), c = document.createElement('canvas'); c.width = Math.round(b * f); c.height = Math.round(h * f); const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(quelle, 0, 0, c.width, c.height); return new Promise((ok, nein) => c.toBlob(x => x ? ok(x) : nein(new Error('Das Bild ist zu groß.')), 'image/jpeg', .9)); }
+/* Datei → Liste von Seiten. Jede Seite ist eine Vorschau, die auf ihre unveränderte Datei zeigt. */
+export async function seitenAus(roh) {
+  /* Eigene Kopie, denn auf dem iPhone verschwindet die ausgewählte Datei sonst irgendwann */
+  const datei = new Blob([await roh.arrayBuffer()], { type: roh.type || (/\.pdf$/i.test(roh.name) ? 'application/pdf' : '') }), name = roh.name || '', breit = inClaude() ? 2400 : 900;
+  if (/pdf$/i.test(datei.type)) {
+    let d; try { d = await dokument(datei); } catch { throw new Error('Diese PDF lässt sich nicht öffnen.'); }
+    const aus = []; for (let i = 1; i <= Math.min(d.numPages, 40); i++) { const c = await male(datei, i, inClaude() ? 1700 : 640); aus.push(Object.assign(await alsBild(c, c.width, c.height), { datei, name, art: 'pdf', nr: i, h: 1000 * c.height / c.width })); c.width = 0; } return aus;
   }
-  const u = URL.createObjectURL(datei); try { const b = new Image(); b.src = u; await b.decode(); return [Object.assign(await alsBild(b, b.naturalWidth, b.naturalHeight), { foto: true })]; } catch { throw new Error('Dieses Bild lässt sich nicht öffnen. JPG, PNG und PDF gehen immer.'); } finally { URL.revokeObjectURL(u); }
+  const u = URL.createObjectURL(datei); try { const b = new Image(); b.src = u; await b.decode(); return [Object.assign(await alsBild(b, b.naturalWidth, b.naturalHeight, breit), { datei, name, art: 'bild', nr: 1, h: 1000 * b.naturalHeight / b.naturalWidth })]; } catch { throw new Error('Dieses Bild lässt sich nicht öffnen. JPG, PNG und PDF gehen immer.'); } finally { URL.revokeObjectURL(u); }
 }
 /* ---------- copista ---------- */
 let arbeiter = null, nr = 0;
@@ -38,22 +42,33 @@ function ruf(aufgabe, daten, stand, signal) {
   return new Promise((ok, nein) => { const weg = () => { w.removeEventListener('message', hoer); w.removeEventListener('error', aus); signal.removeEventListener('abort', stopp); }, tot = f => { weg(); w.terminate(); if (arbeiter === w) arbeiter = null; nein(f); }, stopp = () => tot(new Error('Abgebrochen.')), aus = v => { v.preventDefault?.(); tot(new Error('Das Lesen ist abgestürzt, wahrscheinlich reicht der Speicher nicht. Schließ andere Tabs und nimm die schnelle Fassung.')); }, hoer = ({ data: d }) => { if (d.id !== id) return; if (d.type === 'progress') stand?.(d.progress); else { weg(); d.type === 'result' ? ok(d.result) : nein(new Error(/fetch|load failed|network|metadata|download/i.test(d.message) ? 'Das Lesemodell ließ sich nicht laden. Prüf deine Verbindung und versuch es noch einmal.' : 'Diese Seite konnte nicht gelesen werden. Fotografiere sie gerade von oben, mit viel Licht.')); } };
     w.addEventListener('message', hoer); w.addEventListener('error', aus); signal.addEventListener('abort', stopp); w.postMessage({ id, task: aufgabe, ...daten }); });
 }
-async function pixel(blob) { const u = URL.createObjectURL(blob); try { const b = new Image(); b.src = u; await b.decode(); const c = document.createElement('canvas'); c.width = b.naturalWidth; c.height = b.naturalHeight; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(b, 0, 0); const d = g.getImageData(0, 0, c.width, c.height); c.width = 0; return { data: d.data, width: d.width, height: d.height }; } finally { URL.revokeObjectURL(u); } }
-async function alsBlatt(s) { const c = document.createElement('canvas'); c.width = s.width; c.height = s.height; c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(s.data), s.width, s.height), 0, 0); const f = Math.min(1, 2000 / s.width), k = document.createElement('canvas'); k.width = Math.round(s.width * f); k.height = Math.round(s.height * f); const g = k.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, k.width, k.height); c.width = 0; const blob = await new Promise(ok => k.toBlob(ok, 'image/jpeg', .88)); return { h: 1000 * s.height / s.width, blob }; }
+/* Die Seite als Bildpunkte, nur zum Lesen. Angezeigt wird immer die Datei selbst. */
+async function pixel(s) {
+  let c; if (s.art === 'pdf') { c = await male(s.datei, s.nr, s.h > 1000 ? 3300000 / s.h : 3300); } else { const u = URL.createObjectURL(s.datei); try { const b = new Image(); b.src = u; await b.decode(); const f = Math.min(1, 3500 / Math.max(b.naturalWidth, b.naturalHeight)); c = document.createElement('canvas'); c.width = Math.round(b.naturalWidth * f); c.height = Math.round(b.naturalHeight * f); const g = c.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(b, 0, 0, c.width, c.height); } finally { URL.revokeObjectURL(u); } }
+  const d = c.getContext('2d').getImageData(0, 0, c.width, c.height); c.width = 0; return { data: d.data, width: d.width, height: d.height };
+}
 async function liesCopista(seiten, { signal, stand, groesse }) {
-  let xml = ''; const felder = new Map(), takte = [], blatt = [];
+  let xml = '', titel = '', von = ''; const felder = new Map(), takte = [], blatt = [], dateien = [], texte = [];
   for (let i = 0; i < seiten.length; i++) {
-    stand(i, 0, 'Seite wird vorbereitet'); const bild = await pixel(seiten[i]); let ecken = null;
-    /* Nur Fotos haben einen Rand, der weg muss. Findet sich keine Seite, gilt das ganze Bild. */
-    if (seiten[i].foto) try { ecken = await ruf('detect', { image: bild }, p => stand(i, .03, /download/.test(p.stage) ? 'Lesemodell wird geladen' : 'Seite wird gesucht'), signal); } catch (e) { if (signal.aborted) throw e; }
-    const seite = ecken ? await ruf('flatten', { image: bild, quad: ecken, strength: .6, lighting: 1 }, null, signal) : bild, f = 1000 / seite.width; blatt.push(await alsBlatt(seite));
-    const r = await ruf('recognize', { size: groesse, image: seite, page: i, count: seiten.length }, p => stand(i, .05 + p.ratio * .95, /download/.test(p.stage) ? 'Lesemodell wird geladen' : /init/.test(p.stage) ? 'Lesemodell startet' : 'Noten werden gelesen'), signal); xml = r.musicXml;
-    for (const s of r.symbols) if (s.family === 'note' || s.family === 'rest') felder.set(s.id, [i, ...[s.box[0], s.box[1], s.box[2] - s.box[0], s.box[3] - s.box[1]].map(v => Math.round(v * f * 10) / 10)]);
-    for (const t of r.takte) takte.push({ seite: i, zeile: t.system, x0: t.x0 * f, x1: t.x1 * f, y0: Math.max(0, t.y0 * f), y1: Math.min(blatt[i].h, t.y1 * f) });
+    const q = seiten[i]; stand(i, 0, 'Seite wird vorbereitet'); const bild = await pixel(q); let ecken = null;
+    /* Nur Fotos haben einen Rand und liegen schräg. Zum Lesen wird eine gerade Kopie gerechnet, die Orte werden danach auf das Original zurückgerechnet. */
+    if (q.art === 'bild') try { ecken = await ruf('detect', { image: bild }, p => stand(i, .03, /download/.test(p.stage) ? 'Lesemodell wird geladen' : 'Seite wird gesucht'), signal); } catch (e) { if (signal.aborted) throw e; }
+    const seite = ecken ? await ruf('flatten', { image: bild, quad: ecken, strength: .6, lighting: 1 }, null, signal) : bild, f = 1000 / seite.width, hf = 1000 * seite.height / seite.width; let d = dateien.indexOf(q.datei); if (d < 0) d = dateien.push(q.datei) - 1; blatt.push({ h: q.h, hf, art: q.art, datei: d, nr: q.nr, ecken: ecken?.map(([x, y]) => [x * 1000 / bild.width, y * 1000 / bild.width]) || null });
+    const r = await ruf('recognize', { size: groesse, image: seite, page: i, count: seiten.length }, p => stand(i, .05 + p.ratio * .8, /download/.test(p.stage) ? 'Lesemodell wird geladen' : /init/.test(p.stage) ? 'Lesemodell startet' : 'Noten werden gelesen'), signal); xml = r.musicXml;
+    const sys = r.staves.map(s => ({ x0: s.x0 * f, x1: s.x1 * f, y0: s.y0 * f, y1: s.y1 * f, sp: s.sp * f })), je = new Map(); for (const s of r.symbols) if (s.family === 'note' || s.family === 'rest') { felder.set(s.id, [i, ...[s.box[0], s.box[1], s.box[2] - s.box[0], s.box[3] - s.box[1]].map(v => Math.round(v * f * 10) / 10), s.staff]); if (s.staff >= 0) sys[s.staff].system = s.system; }
+    void je; for (const t of r.takte) takte.push({ seite: i, zeile: t.system, x0: t.x0 * f, x1: t.x1 * f, y0: Math.max(0, t.y0 * f), y1: Math.min(hf, t.y1 * f) });
+    if (!sys.length) continue; stand(i, .88, 'Titel und Text werden gelesen');
+    /* Schrift: zuerst der Text in der PDF, sonst wird er vom Bild gelesen */
+    const oben = Math.min(...sys.map(s => s.y0)), baender = sys.map((s, k) => { const u = Math.min(hf, ...sys.filter(o => o.y0 > s.y1).map(o => o.y0)); return { k, y0: s.y1 + s.sp * .6, y1: Math.min(u - .2 * s.sp, s.y1 + s.sp * 15), sp: s.sp, naechste: u, system: s.system }; });
+    try {
+      let zeilen = q.art === 'pdf' ? await textzeilen(q.datei, q.nr) : [], kopf = !i ? titelAus(zeilen, oben) : null, silben = silbenAus(zeilen, baender); const wo = []; if (kopf && !kopf.titel) wo.push([0, 0, seite.width, Math.max(40, Math.round((oben - 4) / f))]); if (silben.length < 8) for (const b of baender) if (b.y1 - b.y0 > b.sp * 2) wo.push([0, Math.round(b.y0 / f), seite.width, Math.round(b.y1 / f)]);
+      if (wo.length) { const gelesen = (await ruf('schrift', { image: seite, wo: { bereiche: wo } }, null, signal)).map(z => ({ ...z, x0: z.x0 * f, x1: z.x1 * f, y0: z.y0 * f, y1: z.y1 * f, zeichen: z.zeichen.map(c => ({ c: c.c, x: c.x * f })) })); if (kopf && !kopf.titel) kopf = titelAus(gelesen, oben); if (silben.length < 8) silben = silbenAus(gelesen, baender); }
+      if (kopf) ({ titel, von } = kopf); texte.push(...silben.map(s => ({ ...s, seite: i, system: sys[s.staff].system, sysZahl: sys.filter(o => o.system === sys[s.staff].system).length })));
+    } catch (e) { if (signal.aborted) throw e; console.warn('Schrift', e); }
   }
   let r; try { r = ausXML(xml, '', felder); } catch { throw new Error('Hier habe ich keine Noten gefunden. Fotografiere gerade von oben, mit viel Licht.'); }
   const s = r.stueck; if (!s.takte.some(t => t.sys.some(y => y.st.some(v => v.some(e => e.n?.length))))) throw new Error('Hier habe ich keine Noten gefunden. Fotografiere gerade von oben, mit viel Licht.');
-  s.titel = 'Blatt vom ' + new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }); s.von = ''; s.takte.forEach((t, i) => { if (takte[i]) t.feld = takte[i]; }); s.blatt = blatt; s.gerichtet = richte(s); const zwei = teilbar(s).map((x, i) => x && s.teile[i].sys === 1); if (zwei.some(Boolean)) teileAuf(s, zwei); else benenne(s); return { stueck: s, fehler: 0, passt: true, ohneText: true };
+  const datei = (seiten[0].name || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim(); s.titel = titel || (datei && !/^(img|image|foto|photo|scan|dsc|bild)?[\s\d._-]*$/i.test(datei) ? datei : 'Blatt vom ' + new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })); s.von = von; s.takte.forEach((t, i) => { if (takte[i]) t.feld = takte[i]; }); s.blatt = blatt; s.dateien = dateien; const text = textAn(s, texte); s.gerichtet = richte(s); const zwei = teilbar(s).map((x, i) => x && s.teile[i].sys === 1); if (zwei.some(Boolean)) teileAuf(s, zwei); else benenne(s); return { stueck: s, fehler: 0, passt: true, ohneText: !text, text, titel: !!titel };
 }
 export async function lies(seiten, { signal, stand, groesse = '2m' }) {
   if (!inClaude()) return liesCopista(seiten, { signal, stand, groesse });
