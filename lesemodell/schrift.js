@@ -21,6 +21,11 @@ async function liesZeile(ort, m, bild, [x0, y0, x1, y1]) {
   const b = Math.max(48, Math.min(3200, Math.ceil(48 * (x1 - x0) / (y1 - y0)))), t = probe(bild, x0, y0, x1, y1, b, 48, [.5, .5, .5], [.5, .5, .5]), r = Object.values(await m.lesen.run({ x: new ort.Tensor('float32', t, [1, 3, 48, b]) }))[0], [, T, K] = r.dims, p = r.data, z = []; let vor = 0, sicher = 0;
   for (let i = 0; i < T; i++) { let best = 0, w = -1; for (let k = 0; k < K; k++) { const v = p[i * K + k]; if (v > w) { w = v; best = k; } } if (best && best !== vor) { z.push({ c: m.zeichen[best] ?? '', x: x0 + (i + .5) / T * (x1 - x0) }); sicher += w; } vor = best; } return { text: z.map(q => q.c).join(''), sicher: z.length ? sicher / z.length : 0, zeichen: z, x0, y0, x1, y1 };
 }
-export async function liesSchrift(ort, bild, { bereiche = null, lang = 1600 } = {}) {
-  const m = await lade(ort), aus = []; for (const g of bereiche || [[0, 0, bild.width, bild.height]]) for (const k of await finde(ort, m, bild, g, lang)) { const z = await liesZeile(ort, m, bild, k); if (z.text.trim() && z.sicher > .5) aus.push(z); } return aus;
+export async function liesSchrift(ort, bild, { bereiche = null, lang = 1600, direkt = false, genau = false } = {}) {
+  /* Einzelne Zeilen, deren Kasten schon feststeht */
+  if (direkt) { const m = await lade(ort), aus = []; for (const k of bereiche) aus.push(await liesZeile(ort, m, bild, k)); return aus; }
+  const m = await lade(ort), aus = []; for (const g of bereiche || [[0, 0, bild.width, bild.height]]) { const l = await finde(ort, m, bild, g, lang);
+    /* Kleine einzelne Buchstaben fallen in der ganzen Breite durch. In zwei Hälften noch einmal nachsehen, was fehlt. */
+    if (genau) { const [a, o, c, u] = g, b = c - a; for (const h of [[a, o, a + b * .52, u], [a + b * .48, o, c, u]]) for (const k of await finde(ort, m, bild, h, lang)) { if (k[0] < h[0] + 3 && h[0] > a || k[2] > h[2] - 3 && h[2] < c) continue; const fl = (k[2] - k[0]) * (k[3] - k[1]); if (!l.some(q => { const w = Math.min(k[2], q[2]) - Math.max(k[0], q[0]), v = Math.min(k[3], q[3]) - Math.max(k[1], q[1]); return w > 0 && v > 0 && w * v > .25 * Math.min(fl, (q[2] - q[0]) * (q[3] - q[1])); })) l.push(k); } }
+    for (const k of l) { const z = await liesZeile(ort, m, bild, k); if (z.text.trim() && z.sicher > .5) aus.push(z); } } return aus;
 }

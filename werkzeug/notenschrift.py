@@ -8,7 +8,7 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools import subset
 A,L=sys.argv[1:3];Z={'G':0xE050,'G8':0xE052,'F':0xE062,'C':0xE05C,'voll':0xE0A4,'halb':0xE0A3,'ganz':0xE0A2,'x':0xE262,'b':0xE260,'n':0xE261,'xx':0xE263,'bb':0xE264,
  'r0':0xE4E3,'r0l':0xE4F4,'r1':0xE4E4,'r2':0xE4E5,'r3':0xE4E6,'r4':0xE4E7,'r5':0xE4E8,'r6':0xE4E9,'fa3':0xE240,'fu3':0xE241,'fa4':0xE242,'fu4':0xE243,'fa5':0xE244,'fu5':0xE245,'fa6':0xE246,'fu6':0xE247,
- 'brace':0xE000,'ko':0xE003,'ku':0xE004,'fermate':0xE4C0,'punkt':0xE1E7,'wp':0xE044,'mv':0xE1D5,'ma':0xE1D7,'mh':0xE1D3,**{f'z{i}':0xE080+i for i in range(10)},**{f't{i}':0xE880+i for i in range(10)}}
+ 'brace':0xE000,'ko':0xE003,'ku':0xE004,'fermate':0xE4C0,'punkt':0xE1E7,'wp':0xE044,'mv':0xE1D5,'ma':0xE1D7,'mh':0xE1D3,'dp':0xE520,'dm':0xE521,'df':0xE522,'ds':0xE524,'dz':0xE525,**{f'z{i}':0xE080+i for i in range(10)},**{f't{i}':0xE880+i for i in range(10)}}
 t=TTFont(f'{A}/Bravura.otf');cm=t.getBestCmap();gs=t.getGlyphSet();aus={}
 for k,c in Z.items():
     g=gs[cm[c]];p=SVGPathPen(gs,ntos=lambda v:('%.2f'%v).rstrip('0').rstrip('.').replace('-0.','-.').lstrip('0') if abs(v)>=.005 and not str(v).startswith('0.') else (('%.2f'%v).rstrip('0').rstrip('.') or '0'));g.draw(TransformPen(p,(.04,0,0,-.04,0,0)));b=BoundsPen(gs);g.draw(TransformPen(b,(.04,0,0,-.04,0,0)));aus[k]=dict(d=p.getCommands(),b=[round(v,2) for v in b.bounds],w=round(g.width*.04,2))

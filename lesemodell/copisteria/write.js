@@ -424,7 +424,83 @@ function barState(rd, staff, bar, prev) {
 			}
 		}
 	}
+	if (rd.tonarten?.has(`${staff}:${bar}`)) state.key = rd.tonarten.get(`${staff}:${bar}`);
+	else state.wert = vorzeichnung(rd, staff, bar, prev, state, r?.key);
 	return state;
+}
+
+/**
+ * Einklang: Die Vorzeichnung zusätzlich an den gedruckten Zeichen prüfen.
+ * Mitten in der Zeile und am Zeilenende steht nie noch einmal dieselbe. Wird sie dort
+ * gelesen, sind es Auflösungszeichen, und ab hier gilt C-Dur oder a-Moll.
+ * Gibt zurück, wie viel dieses System in der Abstimmung mit den anderen zählt.
+ */
+function vorzeichnung(rd, staff, bar, prev, state, tok) {
+	const hier = rd.layout.syms.filter((s) => s.staff === staff && s.bar === bar && real(rd, s.i));
+	const toene = hier.filter((s) => ["note", "rest"].includes(fam(clsOf(rd, s.i)))).map((s) => s.cx);
+	const lies = (s) => {
+		const m = s?.cls.match(/^keySig_(\d)([sf]?)$/);
+		return m ? (m[2] === "f" ? -m[1] : +m[1]) || 0 : null;
+	};
+	const zeichen = hier.filter((s) => lies(s) !== null).sort((a, b) => a.cx - b.cx);
+	let vorn = lies(zeichen.find((s) => toene.length && s.cx < Math.min(...toene)));
+	let hinten = lies(zeichen.find((s) => toene.length && s.cx > Math.max(...toene)));
+	/* Ein einzelnes Auflösungszeichen: hinter der letzten Note oder frei stehend auf der Höhe der Vorzeichnung */
+	const einzeln = hier.filter((s) => s.cls === "accid_natural");
+	if (hinten === null && prev.key && toene.length && einzeln.some((s) => s.cx > Math.max(...toene))) hinten = prev.key;
+	if (vorn === null && bar && Math.abs(prev.key) === 1 && toene.length) {
+		const st = rd.layout.staves[staff];
+		const hoehe = { G: prev.key < 0 ? 0 : -2, F: prev.key < 0 ? 1 : -1 }[prev.clef?.[0]];
+		const x = Math.min(...toene) - 0.6 * st.sp;
+		if (hoehe !== undefined && einzeln.some((s) => x - s.box[2] > 1.1 * st.sp && Math.abs(s.cy - st.mid - hoehe * st.sp) < 0.45 * st.sp)) vorn = prev.key;
+	}
+	const sicher = tok && tok.v !== null && tok.p >= 0.9;
+	delete state.danach;
+	if (hinten !== null) state.danach = hinten;
+	if (bar === 0) {
+		if (vorn !== null && !sicher) state.key = vorn;
+		else if (vorn === null && prev.danach !== undefined && !(sicher && tok.v)) state.key = prev.danach === prev.key ? 0 : prev.danach;
+		else if (vorn === null && !sicher) state.key = prev.key;
+	} else if (vorn !== null) {
+		if (vorn === prev.key && prev.key && (!sicher || tok.v === prev.key)) state.key = 0;
+		else if (!sicher) state.key = vorn;
+	}
+	return vorn !== null ? 3 : sicher ? 2 : 1;
+}
+
+/**
+ * Einklang: Alle Systeme einer Zeile wechseln die Tonart gemeinsam. Hatten sie vorher
+ * dieselbe und wird jetzt Verschiedenes gelesen, entscheidet die Mehrheit.
+ */
+function gemeinsameTonarten(rd, columns, place) {
+	const L = rd.layout;
+	const stand = new Map();
+	const aus = new Map();
+	for (const [si, c] of columns) {
+		const sy = L.systems[si];
+		const gruppen = new Map();
+		for (const [pos, staff] of place[si]) {
+			const j = sy.columns[sy.staves.indexOf(staff)].indexOf(c);
+			if (j < 0) continue;
+			const alt = stand.get(pos) ?? { key: 0, time: "4/4", clef: "G2" };
+			const neu = barState(rd, staff, j, alt);
+			stand.set(pos, neu);
+			if (!gruppen.has(alt.key)) gruppen.set(alt.key, []);
+			gruppen.get(alt.key).push([neu, staff, j]);
+		}
+		for (const g of gruppen.values()) {
+			const stimmen = new Map();
+			for (const [n] of g) stimmen.set(n.key, (stimmen.get(n.key) ?? 0) + n.wert);
+			const best = [...stimmen].sort((a, b) => b[1] - a[1])[0][0];
+			for (const [n, staff, j] of g) {
+				n.key = best;
+				aus.set(`${staff}:${j}`, best);
+			}
+			const danach = g.map(([n]) => n.danach).find((d) => d !== undefined);
+			if (danach !== undefined) for (const [n] of g) n.danach = danach;
+		}
+	}
+	return aus;
 }
 
 function dists(r) {
@@ -2184,6 +2260,8 @@ export function writeTree(
 	});
 	const zeitLager = new Map(); // Einklang
 	const laengen = new Map();
+	rd.tonarten = null;
+	rd.tonarten = gemeinsameTonarten(rd, columns, place);
 	const build = (opening) => {
 		laengen.clear();
 		const allDurs = new Map();

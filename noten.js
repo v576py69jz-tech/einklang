@@ -12,7 +12,7 @@ export const laenge = t => Math.max(0, ...t.sys.flatMap(s => s.st.map(summe))) |
 /* Gedruckte Taktzahlen: ein Auftakt zählt nicht mit, ein über den Zeilenumbruch geteilter Takt ist ein einziger */
 const gemerkteNummern = new WeakMap();
 export function geteilt(s, i) { const a = s.takte[i], b = s.takte[i + 1]; if (!a || !b || a.zu || b.auf || a.tonart !== b.tonart || String(a.zeit) !== String(b.zeit) || String(a.volta) !== String(b.volta)) return false; const v = soll(a), la = laenge(a), lb = laenge(b); return la > 0 && lb > 0 && la < v - 3 && Math.abs(la + lb - v) < 3 && !(i === 0 && s.takte.length > 2 && Math.abs(laenge(s.takte[1]) - v) < 3) && (!a.feld || !b.feld || a.feld.zeile !== b.feld.zeile || a.feld.seite !== b.feld.seite); }
-export function nummern(s) { const da = gemerkteNummern.get(s.takte); if (da?.length === s.takte.length) return da; const n = []; let k = laenge(s.takte[0]) < soll(s.takte[0]) - 3 && !geteilt(s, 0) && s.takte.length > 1 ? 0 : 1; for (let i = 0; i < s.takte.length; i++) { n.push(k); if (geteilt(s, i)) n.push(k), i++; k++; } gemerkteNummern.set(s.takte, n); return n; }
+export function nummern(s) { const da = gemerkteNummern.get(s.takte); if (da?.length === s.takte.length) return da; const n = []; let k = laenge(s.takte[0]) < soll(s.takte[0]) - 3 && !geteilt(s, 0) && s.takte.length > 1 ? 0 : 1; for (let i = 0; i < s.takte.length; i++) { k = s.takte[i].nr ?? k; n.push(k); if (geteilt(s, i)) n.push(k), i++; k++; } gemerkteNummern.set(s.takte, n); return n; }
 /* Geht die Silbe dieser Strophe im nächsten Ton weiter? */
 export const weiter = (e, z = 0) => e.tv ? !!e.tv[z] : !z && !!e.tr;
 export function schief(s, i) {
@@ -28,9 +28,13 @@ export function verschiebe(n, df, um) {
   if (!um) return n; const l = QUINT[n[0]] + 7 * n[1] + df + 1, stufe = STUFE_AUS[((l % 7) + 7) % 7], alt = Math.floor(l / 7), ziel = midi(n) + um;
   return [stufe, alt, Math.round((ziel - alt - HALB[stufe]) / 12) - 1, n[3]];
 }
+/* Akkordnamen mitnehmen, wenn das Stück höher oder tiefer gesetzt wird */
+export function transAkkord(w, um, tonart, deutsch = false) { if (!um) return w; const S = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, H: 11, B: deutsch ? 10 : 11 }, N = tonart < 0 || (!tonart && um < 0) ? ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] : ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], t = (a, b) => { const n = N[(((S[a] + (b === 'b' ? -1 : b === '#' ? 1 : 0) + um) % 12) + 12) % 12]; return deutsch ? n === 'B' ? 'H' : n === 'Bb' ? 'B' : n : n; }; return w.replace(/^([A-H])([b#]?)/, (_, a, b) => t(a, b)).replace(/\/([A-H])([b#]?)$/, (_, a, b) => '/' + t(a, b)); }
+/* Steht irgendwo ein H, ist die Schreibweise deutsch, und ein B meint den Ton einen Halbton tiefer */
+const deutsch = s => s.takte.some(t => t.ueber?.some(q => q.art === 'akkord' && /H/.test(q.w)));
 export function transponiert(s, um) {
-  if (!um) return s;
-  return { ...s, takte: s.takte.map(t => { const f = neueTonart(t.tonart, um), df = f - t.tonart; return { ...t, tonart: f, sys: t.sys.map(y => ({ ...y, st: y.st.map(v => v.map(e => e.n?.length ? { ...e, n: e.n.map(n => verschiebe(n, df, um)) } : e)) })) }; }) };
+  if (!um) return s; const de = deutsch(s);
+  return { ...s, takte: s.takte.map(t => { const f = neueTonart(t.tonart, um), df = f - t.tonart; return { ...t, tonart: f, ...(t.ueber ? { ueber: t.ueber.map(q => q.art === 'akkord' ? { ...q, w: transAkkord(q.w, um, f, de) } : q) } : {}), sys: t.sys.map(y => ({ ...y, st: y.st.map(v => v.map(e => e.n?.length ? { ...e, n: e.n.map(n => verschiebe(n, df, um)) } : e)) })) }; }) };
 }
 const DUR = ['Ces', 'Ges', 'Des', 'As', 'Es', 'B', 'F', 'C', 'G', 'D', 'A', 'E', 'H', 'Fis', 'Cis'], MOLL = ['as', 'es', 'b', 'f', 'c', 'g', 'd', 'a', 'e', 'h', 'fis', 'cis', 'gis', 'dis', 'ais'];
 export const tonartName = (f, moll) => moll ? MOLL[f + 7] + '-Moll' : DUR[f + 7] + '-Dur';
@@ -103,6 +107,13 @@ export function anhaengen(a, b) {
 /* ---------- MusicXML lesen ---------- */
 const TN = ['whole', 'half', 'quarter', 'eighth', '16th', '32nd', '64th'], KLANG_AUS = [[/sopran|alt\b|tenor|bari|chor|voice|stimme|gesang|sing|vocal/i, 'chora'], [/violin|geige/i, 'geige'], [/viola|bratsche/i, 'bratsche'], [/cello/i, 'cello'], [/kontrab|contrab|double bass/i, 'kontrabass'], [/^bass?$|bass\b/i, 'chora'], [/orgel|organ/i, 'orgel'], [/fl(ö|oe)te|flute/i, 'querfloete'], [/recorder|blockfl/i, 'blockfloete'], [/klarin|clarin/i, 'klarinette'], [/oboe/i, 'oboe'], [/fagott|bassoon/i, 'fagott'], [/trompet|trumpet/i, 'trompete'], [/posaune|trombone/i, 'posaune'], [/horn/i, 'horn'], [/tuba/i, 'tuba'], [/alt.?sax/i, 'altsax'], [/sax/i, 'tenorsax'], [/gitarr|guitar/i, 'gitarre'], [/harfe|harp/i, 'harfe'], [/string|streich/i, 'streicher'], [/cemb|harpsi/i, 'cembalo']];
 export function klangFuer(name) { if (/alt.?sax/i.test(name)) return 'altsax'; if (/blockfl/i.test(name)) return 'blockfloete'; return KLANG_AUS.find(([r]) => r.test(name))?.[1] || 'klavier'; }
+/* Was in einer fremden Datei über den Noten steht: Marken, Worte, Lautstärken, Akkorde */
+function ausUeber(e, z) {
+  const q = (e, s) => e.querySelector(s)?.textContent.trim() || '', ton = (e, n) => { const s = q(e, `${n} > ${n}-step`), a = Math.round(+q(e, `${n} > ${n}-alter`)) || 0; return s ? s + (a < 0 ? 'b' : a > 0 ? '#' : '') : ''; };
+  if (e.nodeName === 'harmony') { const g = ton(e, 'root'), k = e.querySelector('kind'), b = ton(e, 'bass'); if (!g) return []; const art = k?.getAttribute('text') ?? Object.keys(HARM).find(x => HARM[x] === k?.textContent.trim()) ?? ''; return [{ z, art: 'akkord', w: g + art + (b ? '/' + b : '') }]; }
+  const m = q(e, 'rehearsal'), d = e.querySelector('dynamics')?.firstElementChild?.nodeName, w = [...e.querySelectorAll('words')].map(x => x.textContent.trim()).filter(Boolean).join(' '), aus = []; if (m) aus.push({ z, art: 'marke', w: m.slice(0, 12) }); if (d && /^(p{1,3}|m[pf]|f{1,3}|sfz?|fp)$/.test(d)) aus.push({ z, art: 'dyn', w: d });
+  if (w && w.length < 40) aus.push({ z, art: /vers\b|strophe|refrain|chorus|bridge|spiel|intro|coda|schluss/i.test(w) ? 'abschnitt' : /bold/.test(e.querySelector('words').getAttribute('font-weight') || '') ? 'tempo' : 'wort', w }); return aus;
+}
 export function ausXML(text, name = '', felder = null) {
   const doc = new DOMParser().parseFromString(text, 'application/xml'); if (doc.querySelector('parsererror')) throw new Error('Die Datei ist beschädigt.');
   const wurzel = doc.documentElement; if (wurzel.nodeName !== 'score-partwise') throw new Error(wurzel.nodeName === 'score-timewise' ? 'Diese MusicXML-Art (timewise) geht noch nicht.' : 'Das ist keine MusicXML-Datei.');
@@ -110,14 +121,15 @@ export function ausXML(text, name = '', felder = null) {
   const namen = Object.fromEntries([...doc.querySelectorAll('part-list > score-part')].map(p => [p.id, q(p, 'part-name')]));
   [...doc.querySelectorAll('score-partwise > part')].forEach((part, pi) => {
     const ms = [...part.children].filter(e => e.nodeName === 'measure'), anz = Math.max(1, ...ms.map(m => +q(m, 'attributes > staves') || 1)), teil = { name: namen[part.id] || 'Stimme ' + (pi + 1), sys: anz }, erstes = s.teile.reduce((a, t) => a + t.sys, 0); s.teile.push(teil);
-    let div = 1, zeit = [4, 4], tonart = 0, schl = Array(anz).fill('G');
+    let div = 1, zeit = [4, 4], tonart = 0, schl = Array(anz).fill('G'), zuletzt = null;
     ms.forEach((m, mi) => {
-      const t = s.takte[mi] ||= { zeit, tonart, sys: [] }, neu = [...schl]; let jetzt = 0, ende = 0, letzte = null; const stimmen = Array.from({ length: anz }, () => new Map());
+      const t = s.takte[mi] ||= { zeit, tonart, sys: [] }, neu = [...schl]; if (!felder && !pi) { const n = +m.getAttribute('number'); if (n > 0) { if (n > (zuletzt ?? 0) + 1 && n < (zuletzt ?? 0) + 400) t.nr = n; zuletzt = n; } } let jetzt = 0, ende = 0, letzte = null; const stimmen = Array.from({ length: anz }, () => new Map());
       for (const e of m.children) {
         if (e.nodeName === 'attributes') {
           div = +q(e, 'divisions') || div; const f = e.querySelector('key > fifths'), b = q(e, 'time > beats'); if (f) { const tr = +q(e, 'transpose > chromatic') || teil.trans || 0; tonart = +f.textContent || 0; if (!teil.trans || !pi) t.tonart = tonart; void tr; } if (b) { zeit = [b.split('+').reduce((a, x) => a + +x, 0) || 4, +q(e, 'time > beat-type') || 4]; t.zeit = zeit; }
           const tr = e.querySelector('transpose'); if (tr) teil.trans = (+q(tr, 'chromatic') || 0) + 12 * (+q(tr, 'octave-change') || 0);
           for (const c of e.querySelectorAll('clef')) { const nr = (+c.getAttribute('number') || 1) - 1, z = q(c, 'sign'), l = q(c, 'line'), o = q(c, 'clef-octave-change'), w = z === 'F' ? 'F' : z === 'C' ? (l === '4' ? 'C4' : 'C3') : o === '-1' ? 'G8' : 'G'; if (nr < anz) { schl[nr] = w; if (jetzt === 0) neu[nr] = w; } }
+        } else if (!felder && !pi && jetzt >= 0 && (e.nodeName === 'harmony' || e.nodeName === 'direction') && !(e.getAttribute('placement') === 'below') && (+q(e, 'staff') || 1) === 1) { const b = +e.querySelector('sound[tempo]')?.getAttribute('tempo'); if (b && !s.bpm) s.bpm = b; const l = ausUeber(e, Math.max(0, Math.round(jetzt + (+[...e.children].find(k => k.nodeName === 'offset')?.textContent || 0) / div * PPQ))); if (l.length) { const alt = t.ueber ||= [], marke = [...alt, ...l].some(u => u.art === 'marke'); for (const u of l) alt.push(u.art === 'abschnitt' && marke && !u.z ? { ...u, an: 1 } : u); }
         } else if (e.nodeName === 'backup') jetzt -= +q(e, 'duration') / div * PPQ; else if (e.nodeName === 'forward') jetzt += +q(e, 'duration') / div * PPQ;
         else if (e.nodeName === 'direction' || e.nodeName === 'sound') { const b = +(e.getAttribute('tempo') || e.querySelector('sound[tempo]')?.getAttribute('tempo')); if (b && !s.bpm) s.bpm = b; }
         else if (e.nodeName === 'barline') { const w = e.querySelector('repeat')?.getAttribute('direction'), v = e.querySelector('ending'); if (w === 'forward') t.auf = 1; if (w === 'backward') t.zu = 1; if (v) { const z = (v.getAttribute('number') || '').match(/\d+/g)?.map(Number); if (z && v.getAttribute('type') === 'start') s.klammer = z; if (s.klammer) t.volta = s.klammer; if (v.getAttribute('type') !== 'start') s.klammer = null; } }
@@ -205,16 +217,23 @@ export async function ausMXL(puffer) {
 /* ---------- Schreiben: MusicXML und MIDI ---------- */
 const x = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 function silbenArt(s) { const m = new Map(); s.takte[0].sys.forEach((_, i) => { for (let v = 0; v < 4; v++) { const war = []; for (const t of s.takte) for (const e of t.sys[i].st[v] || []) { if (!e.t) continue; m.set(e, e.t.map((w, z) => { if (!w) return null; const g = weiter(e, z), a = war[z] ? g ? 'middle' : 'end' : g ? 'begin' : 'single'; war[z] = g; return a; })); } } }); return m; }
-export function alsXML(s) { const silbig = silbenArt(s);
+const HARM = { '': 'major', m: 'minor', 7: 'dominant', maj7: 'major-seventh', m7: 'minor-seventh', '°7': 'diminished-seventh', dim: 'diminished', '°': 'diminished', '+': 'augmented', aug: 'augmented', 6: 'major-sixth', m6: 'minor-sixth', 9: 'dominant-ninth', m9: 'minor-ninth', maj9: 'major-ninth', sus4: 'suspended-fourth', sus2: 'suspended-second', 5: 'power' };
+/* Marken, Worte, Lautstärken und Akkorde für andere Notenprogramme */
+function ueberXML(q, de) {
+  const ab = q.z ? `<offset>${q.z}</offset>` : '', d = t => `<direction placement="above"><direction-type>${t}</direction-type>${ab}</direction>`; if (q.art === 'marke') return d(`<rehearsal>${x(q.w)}</rehearsal>`); if (q.art === 'dyn') return d(`<dynamics><${q.w}/></dynamics>`); if (q.art !== 'akkord') return d(`<words${q.art === 'wort' ? ' font-style="italic"' : ' font-weight="bold"'}>${x(q.w)}</words>`);
+  const m = q.w.match(/^([A-H])([b#]?)(.*?)(?:\/([A-H])([b#]?))?$/); if (!m) return ''; const st = (n, a, b) => { if (de && a === 'B' && !b) b = 'b'; return `<${n}><${n}-step>${a === 'H' ? 'B' : a}</${n}-step>${b ? `<${n}-alter>${b === 'b' ? -1 : 1}</${n}-alter>` : ''}</${n}>`; }, rest = m[3], art = HARM[rest.replace(/[()]/g, '')] || (/^m/.test(rest) && !/^maj/.test(rest) ? 'minor' : 'major'); return `<harmony>${st('root', m[1], m[2])}<kind text="${x(rest)}">${art}</kind>${m[4] ? st('bass', m[4], m[5]) : ''}${ab}</harmony>`;
+}
+export function alsXML(s) { const silbig = silbenArt(s), nrn = nummern(s), de = deutsch(s);
   let vor = 0; const teile = s.teile.map((p, pi) => {
     const a = vor; vor += p.sys; const gebunden = new Set(); let zeit = '', ton = null, schl = '';
     return `<part id="P${pi + 1}">` + s.takte.map((t, mi) => {
-      let o = `<measure number="${mi + 1}">`; const z = t.zeit.join('/'), sch = t.sys.slice(a, a + p.sys).map(y => y.schl).join(), att = [];
+      let o = nrn[mi] && nrn[mi] !== nrn[mi - 1] ? `<measure number="${nrn[mi]}">` : `<measure number="${nrn[mi] ? 'X' + nrn[mi] : 0}" implicit="yes">`; const z = t.zeit.join('/'), sch = t.sys.slice(a, a + p.sys).map(y => y.schl).join(), att = [];
       if (!mi) att.push(`<divisions>${PPQ}</divisions>`); if (t.tonart !== ton) att.push(`<key><fifths>${t.tonart}</fifths></key>`); if (z !== zeit) att.push(`<time><beats>${t.zeit[0]}</beats><beat-type>${t.zeit[1]}</beat-type></time>`); if (!mi && p.sys > 1) att.push(`<staves>${p.sys}</staves>`);
       if (sch !== schl) sch.split(',').forEach((c, i) => att.push(`<clef number="${i + 1}"><sign>${c[0]}</sign><line>${{ G: 2, G8: 2, F: 4, C3: 3, C4: 4 }[c]}</line>${c === 'G8' ? '<clef-octave-change>-1</clef-octave-change>' : ''}</clef>`)); if (!mi && p.trans) att.push(`<transpose><chromatic>${p.trans % 12}</chromatic><octave-change>${Math.trunc(p.trans / 12)}</octave-change></transpose>`);
       zeit = z; ton = t.tonart; schl = sch;
       if (t.auf || t.volta && s.takte[mi - 1]?.volta !== t.volta && String(s.takte[mi - 1]?.volta) !== String(t.volta)) o += `<barline location="left">${t.volta ? `<ending number="${t.volta}" type="start"/>` : ''}${t.auf ? '<repeat direction="forward"/>' : ''}</barline>`;
       if (att.length) o += `<attributes>${att.join('')}</attributes>`; if (!mi && !pi) o += `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${s.bpm}</per-minute></metronome></direction-type><sound tempo="${s.bpm}"/></direction>`;
+      if (!pi) o += (t.ueber || []).map(q => ueberXML(q, de)).join('');
       let zurueck = 0; t.sys.slice(a, a + p.sys).forEach((y, si) => y.st.forEach((v, vi) => {
         if (zurueck) o += `<backup><duration>${zurueck}</duration></backup>`; zurueck = 0;
         for (const e of v) {

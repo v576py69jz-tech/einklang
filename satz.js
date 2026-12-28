@@ -16,6 +16,15 @@ const zeig = (k, x, y, sx = 1, sy = sx) => sx === 1 && sy === 1 ? `<use href="#z
 const wort = (t, x, y, g, s = 'r', wo = 'start') => t === '' ? '' : `<text class="nt ${s}" x="${r(x)}" y="${r(y)}" font-size="${g}"${wo === 'start' ? '' : ` text-anchor="${wo}"`}>${esc(t)}</text>`;
 const strich = (d, w) => d ? `<path class="li" stroke-width="${w}" d="${d}"/>` : '';
 
+/* ---------- Akkorde, Lautstärken, Marken ---------- */
+const AG = 18, KLEIN = 12.5, DYNW = (w, i) => (Z['d' + w[i]]?.w || 0) * .92 - (w[i] === 'f' && w[i + 1] === 'f' ? 4.2 : 0), DYNB = w => [...w].reduce((a, _, i) => a + DYNW(w, i), 0);
+/* Ein Akkord als Reihe von Stücken: Buchstabe, Vorzeichen, Rest. Alles nach dem Moll-m steht klein und hoch. */
+function akkordTeile(w) {
+  const m = w.match(/^([A-H])([b#]?)(maj|min|dim|aug|m)?(.*?)(?:\/([A-H])([b#]?))?$/); if (!m) return { b: breit(w, AG), l: [[w, 0, AG, 0]] }; const l = []; let x = 0; const t = (s, g, y) => { if (!s) return; l.push([s, x, g, y]); x += breit(s, g) + .4; }, vz = v => { if (!v) return; const g = v === 'b' ? .6 : .5; l.push([null, x + .6, g, v === 'b' ? -4 : -6.4, v === 'b' ? 'b' : 'x']); x += Z[v === 'b' ? 'b' : 'x'].w * g + 1.4; };
+  t(m[1], AG, 0); vz(m[2]); t(m[3] || '', AG, 0); t(m[4], KLEIN, -6); if (m[5]) { t('/', AG, 0); t(m[5], AG, 0); vz(m[6]); } return { b: x, l };
+}
+const maleAkkord = (q, x, y) => q.l.map(([s, dx, g, dy, k]) => k ? zeig(k, x + dx, y + dy, g) : wort(s, x + dx, y + dy, g)).join('');
+
 /* ---------- Wer singt, wer steht mit wem in einem System ---------- */
 const SINGT = /sopran|alt\b|alt \d|tenor|bass\b|bass \d|bariton|mezzo|stimme|chor|männer|frauen|gesang|melodie/i, KEIN = /sax|kontrabass|flöte|klavier|orgel|posaune/i;
 const singt = p => p.sys === 1 && SINGT.test(p.name) && !KEIN.test(p.name);
@@ -78,10 +87,13 @@ function bereite(s, D, mi, zwei, offen, nr) {
   /* Liedtext: je System die Silben der Oberstimme, ergänzt um die der Unterstimme. Unter dem nächsten System nur, was dort anders ist. */
   let ueber = null; y.forEach((q, di) => { const d = D[di]; q.silben = []; if (!d.singt) { ueber = null; return; } const je = new Map(); q.stimmen.forEach((v, k) => v.forEach(o => { if (o.noten.length) (o.e.t || []).forEach((w, z) => { if (!w) return; const key = o.zeit + ':' + z, da = je.get(key); if (!da) { if (k && [...je.values()].some(q => q.k < k && q.z === z && q.w === w && Math.abs(q.o.zeit - o.zeit) <= 960)) return; je.set(key, { o, w, z, tr: weiter(o.e, z), k }); } else if (da.w !== w && d.paar) je.set(o.zeit + ':u' + z, { o, w, z: z + 5, tr: weiter(o.e, z), k }); }); }));
     q.silben = [...je.values()].sort((a, b) => a.o.zeit - b.o.zeit); const schl = l => l.map(x => x.o.zeit + ':' + x.z + ':' + x.w); q.anders = !D.some(x => x.paar) || !ueber || schl(q.silben).some(x => !ueber.has(x)); const alt = ueber; ueber = new Set(schl(q.silben)); if (alt && !q.anders) alt.forEach(x => ueber.add(x)); if (!q.anders) q.silben = []; });
-  const cs = [...sp.values()].sort((a, b) => a.t - b.t); if (!cs.length) cs.push(stelle(0));
+  /* Was über dem System steht, bekommt seinen Platz im Takt. Akkorde brauchen auch Breite. */
+  const drueber = [t, t2].flatMap((q, h) => (q?.ueber || []).filter(u => u.art !== 'akkord' || s.akkorde !== false).map(u => ({ ...u, z: u.z + h * L1 }))), schweigt = y.every(q => q.stumm);
+  for (const u of drueber) if (u.art === 'akkord') { u.bild = akkordTeile(u.w); if (schweigt) continue; let c = [...sp.values()].find(c => Math.abs(c.t - u.z) < 4); if (!c) sp.set(u.z, c = { t: u.z, li: 0, re: 0, w: [] }); u.c = c; c.w.push({ z: 'akkord', l: -1, r: u.bild.b }); }
+  const cs = [...sp.values()].sort((a, b) => a.t - b.t); if (!cs.length) cs.push(stelle(0)); for (const u of drueber) u.c ||= cs.findLast(c => c.t <= u.z + 3) || cs[0];
   y.forEach((q, di) => { for (const x of q.silben) { const c = sp.get(x.o.zeit), m = x.w.match(/^(\d+\.)\s+(.*)$/s); x.nr = m ? m[1] : ''; x.wort = m ? m[2] : x.w; x.b = breit(x.wort, TEXT); x.nb = m ? breit(m[1] + ' ', TEXT) + 8 : 0;
     const v = q.stimmen[x.k], i = v.indexOf(x.o); let j = i + 1; while (j < v.length && (v[j].noten.length || !v[j].d) && !(v[j].e.t || [])[x.z]) j++; x.mel = j > i + 1 && v.slice(i + 1, j).some(o => o.noten.length); const kb = x.o.kb || KOPF; x.dx = x.mel ? -1 : kb / 2 - x.b / 2; if (q.anders) c.w.push({ z: di + ':' + x.z, l: x.dx - x.nb, r: x.dx + x.b, tr: x.tr }); } });
-  const v = s.takte[mi - 1]; return { t: t2 ? { ...t, zu: t2.zu } : t, mi, n: 1, zwei: !!t2, L1, nr, L, y, cs, still: y.every(q => q.stumm), zeitNeu: !v || String(v.zeit) !== String(t.zeit), tonNeu: !!v && v.tonart !== t.tonart };
+  const v = s.takte[mi - 1]; return { t: t2 ? { ...t, zu: t2.zu } : t, mi, n: 1, zwei: !!t2, L1, nr, L, y, cs, drueber, still: schweigt, zeitNeu: !v || String(v.zeit) !== String(t.zeit), tonNeu: !!v && v.tonart !== t.tonart };
 }
 
 /* Dieselbe Triole in beiden Stimmen bekommt nur oben eine Zahl */
@@ -113,7 +125,7 @@ export function setze(s, { zoom = .66, eng = true, H = 1414, mehrtakt = true, RA
   const D = systemplan(s, eng), N = D.length, chor = D.some(d => d.singt), namen = s.teile.length > 1, offen = new Map();
   /* 1. Takte vermessen, reine Pausentakte zusammenziehen */
   const nrn = nummern(s), roh = [], takte = []; for (let i = 0; i < s.takte.length; i++) { const zwei = geteilt(s, i); const m = bereite(s, D, i, zwei, offen, nrn[i]), v = roh.at(-1); m.schlNeu = !!v && m.y.some((q, k) => q.schl !== v.y[k].schl); roh.push(m); if (zwei) i++; }
-  for (let i = 0; i < roh.length; i++) { const m = roh[i]; if (mehrtakt && m.still && !m.zwei && !m.t.volta) { let j = i + 1; while (roh[j]?.still && !roh[j].zwei && !roh[j].tonNeu && !roh[j].zeitNeu && !roh[j].t.auf && !roh[j].t.volta && !roh[j - 1].t.zu) j++; if (j - i > 1) { takte.push({ ...m, n: j - i, t: { ...m.t, zu: roh[j - 1].t.zu } }); i = j - 1; continue; } } takte.push(m); }
+  for (let i = 0; i < roh.length; i++) { const m = roh[i]; if (mehrtakt && m.still && !m.zwei && !m.t.volta) { let j = i + 1; while (roh[j]?.still && !roh[j].zwei && !roh[j].tonNeu && !roh[j].zeitNeu && !roh[j].t.auf && !roh[j].t.volta && !roh[j - 1].t.zu && !roh[j].drueber.length && !m.drueber.some(u => u.art === 'akkord')) j++; if (j - i > 1) { takte.push({ ...m, n: j - i, t: { ...m.t, zu: roh[j - 1].t.zu } }); i = j - 1; continue; } } takte.push(m); }
   const vorTon = m => s.takte[m.mi - 1]?.tonart ?? 0;
   /* 2. Zeilen so umbrechen, dass alle möglichst gleich dicht sind */
   const B = (1000 - 2 * RAND) / zoom, nb = Math.max(0, ...D.flatMap(d => d.namen.map(n => breit(n, 17.5)))), kb = Math.max(0, ...D.flatMap(d => d.kurz.map(n => breit(n, 19)))), klammer = N > 1 ? 15 : 0, links = erste => namen ? (erste ? nb : kb) + 9 + klammer : N > 1 ? 14 : 0;
@@ -142,10 +154,28 @@ export function setze(s, { zoom = .66, eng = true, H = 1414, mehrtakt = true, RA
       for (const o of q.evs) if (o.e.fe && !o.ganzpause) { o.fy = Math.min(-5, ...(o.noten.length ? [40 - o.noten.at(-1).p * 5 - 9] : []), ...(o.auf && o.hy !== undefined ? [o.hy - 4] : [])); hoch[i] = Math.min(hoch[i], o.fy - 14); }
     });
     if (z.m.some(m => m.t.volta)) { z.volta = hoch[0] - 9; hoch[0] -= z.m[0].t.volta ? 46 : 28; } if (z.m.some(m => m.n > 1)) hoch[0] = Math.min(hoch[0], -46);
-    z.kopf = z.a === 0 ? (z.volta ?? hoch[0]) - 16 : 0; if (z.a === 0) hoch[0] = Math.min(hoch[0], z.kopf - 24); else hoch[0] = Math.min(hoch[0], -34);
+    if (z.m.some(m => m.drueber.length)) darueber(z, platz); else { z.kopf = z.a === 0 ? (z.volta ?? hoch[0]) - 16 : 0; if (z.a === 0) hoch[0] = Math.min(hoch[0], z.kopf - 24); else hoch[0] = Math.min(hoch[0], -34); }
     /* Abstände der Systeme: immer gleich, nur bei Platznot mehr */
     z.oben = [0]; z.grund = []; for (let i = 0; i < N; i++) { z.grund[i] = Math.max(eng ? 101 : 88, tief[i] + 21); const unten = z.reihen[i] ? z.grund[i] + (z.reihen[i] - 1) * ZEILE + 8 : Math.max(48, tief[i] + 2); if (i < N - 1) z.oben[i + 1] = z.oben[i] + Math.max(z.reihen[i] ? (eng ? 150 : 128) : D[i + 1].teil === D[i].teil && D[i].sys > 1 ? 100 : 92, unten + 10 - z.hoch[i + 1]); else z.fuss = z.oben[i] + unten; }
     z.h = z.fuss - hoch[0];
+  }
+  /* Alles über dem obersten System von unten nach oben stapeln: Lautstärken, Akkorde, Tempo, Marken. Nichts darf sich berühren. */
+  function darueber(z, platz) {
+    const kasten = [], hoch = z.hoch, rand = z.links + platz, dazu = (a, b, y) => kasten.push([a, b, y]), frei = (a, b) => kasten.reduce((y, k) => k[1] > a && k[0] < b ? Math.min(y, k[2]) : y, -5), erste = z.a === 0; z.drueber = [];
+    for (const m of z.m) { const q = m.y[0]; if (m.still) { if (m.n > 1) dazu(m.nx + 9, m.r - 9, -40); } else for (const o of q.evs) if (o.noten.length) { const x = o.ax + (o.rueck || 0); dazu(x - 4, x + KOPF + 6, Math.min(33 - o.noten.at(-1).p * 5, (o.hy ?? 99) - 3, (o.fy ?? 99) - 14)); if (o.noten.at(-1).geb && !(q.mehr ? o.sti > 0 : o.auf)) dazu(x + 6, x + 70, 24 - o.noten.at(-1).p * 5); if (o.e.tu && o.auf !== false) dazu(x - 4, x + KOPF + 30, (o.hy ?? 0) - 24); } for (const g of q.balken) dazu(g[0].hx, g.at(-1).hx, Math.min(...g.map(o => o.hy)) - 3); if (m.t.volta) dazu(m.x, m.r, z.volta - 15); }
+    if (/^G/.test(z.m[0].y[0].schl)) dazu(z.links + 5, z.links + 37, -17);
+    if (!erste) dazu(z.links - 2, z.links + breit(String(z.m[0].nr), 18, 'bi') + 8, z.m[0].t.volta ? z.volta - 34 : -36); for (const m of z.m) if (m.still && m.n > 1) dazu(m.x - 6 + (m === z.m[0] ? 50 : 0), m.x + 50 + (m === z.m[0] ? 50 : 0), -36);
+    const an = m => m === z.m[0], rein = (x, b, h, luft, male) => { x = Math.max(z.links, Math.min(x, rand - b)); const y = frei(x - 3, x + b + 3) - luft; dazu(x - 3, x + b + 3, y - h); z.drueber.push(Y => male(x, y + Y)); return [x, y]; }, reihe = (l, h, luft) => { const y = Math.min(...l.map(q => frei(q.x - 3, q.x + q.b + 3))) - luft; for (const q of l) { dazu(q.x - 3, q.x + q.b + 3, y - h); z.drueber.push(Y => q.male(q.x, y + Y)); } };
+    const alle = z.m.flatMap(m => m.drueber.map(u => ({ u, m, x: m.still ? m.nx + 5 : u.c.ax }))), von = a => alle.filter(q => q.u.art === a);
+    for (const { u, x } of von('dyn')) rein(x + KOPF / 2 - DYNB(u.w) / 2, DYNB(u.w), /f/.test(u.w) ? 17 : 11, 7, (x, y) => { let s = ''; [...u.w].forEach((c, i) => { if (Z['d' + c]) s += zeig('d' + c, x, y, .92); x += DYNW(u.w, i); }); return s; });
+    for (const { u, x } of von('wort')) rein(x - 1, breit(u.w, 18, 'i'), 13, 8, (x, y) => wort(u.w, x, y, 18, 'i'));
+    const ak = von('akkord').map(({ u, x }) => ({ x: Math.max(z.links, Math.min(x - 1, rand - u.bild.b)), b: u.bild.b, male: (x, y) => maleAkkord(u.bild, x, y) })); if (ak.length) reihe(ak, 14, 7);
+    const tempo = von('tempo'); if (erste) { const k = tempo.findIndex(q => q.m === z.m[0] && !q.u.z), wt = k < 0 ? '' : tempo.splice(k, 1)[0].u.w, b = wt ? breit(wt, 19, 'b') + 12 : 0; z.kopfx = b; z.kopfwort = wt; const x = z.links + 7, y = frei(x - 3, x + b + 78) - 9; dazu(x - 3, x + b + 78, y - 20); z.kopf = y; } else z.kopf = 0;
+    if (tempo.length) reihe(tempo.map(({ u, m, x }) => { const b = breit(u.w, 19, 'b'); return { x: Math.max(z.links, Math.min(u.z ? x - 1 : an(m) ? m.nx : m.x + 5, rand - b)), b, male: (x, y) => wort(u.w, x, y, 19, 'b') }; }), 14, 9);
+    /* Marke im Kasten, der Name des Abschnitts gleich daneben */
+    const kopf = []; for (const { u, m } of von('marke')) { const w = breit(u.w, 23, 'b'), k = Math.max(25, w + 9), n = alle.find(q => q.m === m && q.u.art === 'abschnitt' && q.u.an), b = k + (n ? 8 + breit(n.u.w, 19, 'bi') : 0); if (n) n.weg = true; kopf.push({ x: Math.max(z.links, Math.min(an(m) ? m.nx - 6 : m.x - k / 2, rand - b)), b, male: (x, y) => strich(`M${r(x)} ${r(y - 20)}h${r(k)}v25h${r(-k)}Z`, 1.5) + wort(u.w, x + k / 2, y, 23, 'b', 'middle') + (n ? wort(n.u.w, x + k + 8, y - 1, 19, 'bi') : '') }); }
+    if (kopf.length) reihe(kopf, 21, 14); for (const { u, m, weg } of von('abschnitt')) if (!weg) rein(an(m) ? m.nx - 6 : m.x + 4, breit(u.w, 19, 'bi'), 14, 9, (x, y) => wort(u.w, x, y, 19, 'bi'));
+    hoch[0] = Math.min(hoch[0], erste ? z.kopf - 24 : -34, ...kasten.map(k => k[2] - 1));
   }
   /* 4. Zeilen auf Seiten verteilen */
   const kopf1 = kopfzeile(s, D, RAND), voll = H - FUSS, plus = 52, seiten = []; const start = p => p ? OBEN + 52 : kopf1.h, platzAuf = p => (voll - start(p)) / zoom;
@@ -179,12 +209,12 @@ function zeile(s, D, z, { p, zi, takte, orte, bogenOffen, namen, chor, RAND, zoo
   }
   if (namen) D.forEach((d, i) => { if (d.k) return; const l = erst ? d.namen : d.kurz, gr = erst ? 17.5 : 19, zh = gr * 1.1, mitte = (oben[i] + oben[i + d.sys - 1] + 40) / 2, x = LI - (N > 1 ? 15 : 0) - 9; l.forEach((n, k) => g += wort(n, x, mitte + gr * .33 + (k - (l.length - 1) / 2) * zh, gr, 'r', 'end')); });
   if (!erst) g += wort(String(z.m[0].nr), LI + 1, z.m[0].t.volta ? z.y0 + z.volta - 17 : oben[0] - 19, 18, 'bi');
-  else { const [bz, bw] = s.takte[0].zeit, drei = bw === 8 && bz % 3 === 0, t = Math.round((s.bpm || 0) / (drei ? 1.5 : 1)), y = z.y0 + z.kopf, x = LI + 7; if (t) { g += zeig('mv', x, y, .74) + (drei ? zeig('punkt', x + 12.5, y - 3) : '') + wort(`= ${t}`, x + (drei ? 22 : 15), y, 19.5); } }
+  else { const [bz, bw] = s.takte[0].zeit, drei = bw === 8 && bz % 3 === 0, t = Math.round((s.bpm || 0) / (drei ? 1.5 : 1)), y = z.y0 + z.kopf, x = LI + 7 + (z.kopfx || 0); if (z.kopfwort) g += wort(z.kopfwort, LI + 7, y, 19, 'b'); if (t) { g += zeig('mv', x, y, .74) + (drei ? zeig('punkt', x + 12.5, y - 3) : '') + wort(`= ${t}`, x + (drei ? 22 : 15), y, 19.5); } }
   /* Taktstriche */
   const gruppen = []; D.forEach((d, i) => { const l = gruppen.at(-1); if (l && !d.singt && !D[i - 1].singt) l[1] = oben[i] + 40.6; else gruppen.push([oben[i] - .6, oben[i] + 40.6]); }); if (!chor && N > 1) gruppen.splice(0, gruppen.length, [oben[0] - .6, oben[N - 1] + 40.6]);
   const punkte = x => oben.map(t => zeig('wp', x - Z.wp.w / 2, t + 25) + zeig('wp', x - Z.wp.w / 2, t + 15)).join('');
   z.m.forEach((m, mk) => {
-    const bis = m.mi + stuecke(m) - 1, schluss = bis === s.takte.length - 1, naechst = z.m[mk + 1] || z.naechst, doppelt = naechst && naechst.tonNeu && !m.t.zu, anfang = !mk;
+    const bis = m.mi + stuecke(m) - 1, schluss = bis === s.takte.length - 1, naechst = z.m[mk + 1] || z.naechst, doppelt = naechst && (naechst.tonNeu || naechst.drueber.some(u => u.art === 'marke')) && !m.t.zu, anfang = !mk;
     for (const [a, b] of gruppen) { if (m.t.zu || schluss) { fein += `M${r(m.r - 9)} ${r(a)}V${r(b)}`; dick += `M${r(m.r - 2.5)} ${r(a)}V${r(b)}`; } else if (doppelt) fein += `M${r(m.r - 4.6)} ${r(a)}V${r(b)}M${r(m.r)} ${r(a)}V${r(b)}`; else fein += `M${r(m.r)} ${r(a)}V${r(b)}`; if (m.t.auf) { const x = m.nx - (anfang ? 12 : 13); dick += `M${r(x + 2.5)} ${r(a)}V${r(b)}`; fein += `M${r(x + 9)} ${r(a)}V${r(b)}`; } }
     if (m.t.zu) g += punkte(m.r - 14.5); if (m.t.auf) g += punkte(m.nx - (anfang ? 12 : 13) + 14.5);
     /* Schlüssel, Vorzeichen, Taktart */
@@ -227,6 +257,7 @@ function zeile(s, D, z, { p, zi, takte, orte, bogenOffen, namen, chor, RAND, zoo
     });
     for (let k = 0; k < stuecke(m); k++) { const [x0, x1] = stueck(m, k), um = x => RAND + x * zoom, L = laenge(s.takte[m.mi + k]); orte[m.mi + k] = { seite: p, zeile: zi, y0: (oben[0] - 18) * zoom, y1: (oben[N - 1] + 58) * zoom, x: um(x0), r: um(x1), L, sp: m.still ? [[0, um(k ? x0 : m.nx)], [L, um(x1)]] : [...m.cs.filter(c => !m.zwei || (k ? c.t >= m.L1 - 3 : c.t < m.L1 - 3)).map(c => [Math.max(0, c.t - (k ? m.L1 || 0 : 0)), um((c.ax ?? m.nx) + KOPF / 2)]), [L, um(x1)]] }; }
   });
+  for (const male of z.drueber || []) g += male(z.y0);
   /* Trennstriche und Haltelinien des Liedtexts */
   D.forEach((_, i) => { if (!z.zeig[i]) return; for (const vers of z.versreihe[i].keys()) {
     const l = z.m.flatMap(m => m.y[i].silben.filter(x => x.z === vers && x.y !== undefined).map(x => ({ x, m }))), y = l[0]?.x.y; l.forEach(({ x, m }, k) => { const n = l[k + 1], hb = breit('-', TEXT); if (x.tr) { const a = x.x1, b = n ? n.x.x0 - n.x.nb : Math.min(ende, a + 26), w = b - a; if (w < hb * .7) return; const zahl = n ? Math.max(1, Math.floor(w / 95)) : 1; for (let j = 0; j < zahl; j++) g += wort('-', a + w * (j + .5) / zahl - hb / 2, y, TEXT); }
