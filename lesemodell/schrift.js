@@ -11,16 +11,18 @@ function probe({ data, width: W, height: H }, x0, y0, x1, y1, b, h, mittel, stre
   } return aus;
 }
 /* Textzeilen suchen */
-async function finde(ort, m, bild, [x0, y0, x1, y1], lang) {
-  const f = Math.min(1, lang / Math.max(x1 - x0, y1 - y0)), b = Math.max(32, Math.round((x1 - x0) * f / 32) * 32), h = Math.max(32, Math.round((y1 - y0) * f / 32) * 32), t = probe(bild, x0, y0, x1, y1, b, h, [.485, .456, .406], [.229, .224, .225]), r = await m.finden.run({ x: new ort.Tensor('float32', t, [1, 3, h, b]) }), p = Object.values(r)[0].data, da = new Uint8Array(b * h), aus = [], stapel = [];
+async function finde(ort, m, bild, [x0, y0, x1, yEnde], lang) {
+  /* Das Modell will Maße in Schritten von 32. Bei der feinen Suche auf Fotos reicht der Ausschnitt unten etwas weiter, statt die Schrift zu verzerren. */
+  const fein = lang > 1600, b = Math.max(32, Math.round((x1 - x0) * Math.min(1, lang / Math.max(x1 - x0, yEnde - y0)) / 32) * 32), f0 = Math.min(1, lang / Math.max(x1 - x0, yEnde - y0)), h = Math.max(32, fein ? Math.ceil((yEnde - y0) * b / (x1 - x0) / 32) * 32 : Math.round((yEnde - y0) * f0 / 32) * 32), y1 = fein ? y0 + h * (x1 - x0) / b : yEnde, f = h / (y1 - y0), t = probe(bild, x0, y0, x1, y1, b, h, [.485, .456, .406], [.229, .224, .225]), r = await m.finden.run({ x: new ort.Tensor('float32', t, [1, 3, h, b]) }), p = Object.values(r)[0].data, da = new Uint8Array(b * h), aus = [], stapel = [];
   for (let s = 0; s < p.length; s++) { if (da[s] || p[s] < .3) continue; let a = b, c = 0, d = h, e = 0, n = 0, sum = 0; stapel.push(s); da[s] = 1; while (stapel.length) { const q = stapel.pop(), x = q % b, y = (q / b) | 0; n++; sum += p[q]; if (x < a) a = x; if (x > c) c = x; if (y < d) d = y; if (y > e) e = y; if (x && !da[q - 1] && p[q - 1] >= .3) { da[q - 1] = 1; stapel.push(q - 1); } if (x < b - 1 && !da[q + 1] && p[q + 1] >= .3) { da[q + 1] = 1; stapel.push(q + 1); } if (y && !da[q - b] && p[q - b] >= .3) { da[q - b] = 1; stapel.push(q - b); } if (y < h - 1 && !da[q + b] && p[q + b] >= .3) { da[q + b] = 1; stapel.push(q + b); } }
-    const bw = c - a + 1, bh = e - d + 1; if (n < 12 || sum / n < .55 || bh < 3) continue; const auf = bw * bh * 1.6 / (2 * (bw + bh)); aus.push([x0 + Math.max(0, a - auf) * (x1 - x0) / b, y0 + Math.max(0, d - auf) * (y1 - y0) / h, x0 + Math.min(b, c + 1 + auf) * (x1 - x0) / b, y0 + Math.min(h, e + 1 + auf) * (y1 - y0) / h]); }
+    const bw = c - a + 1, bh = e - d + 1; if (n < 12 || sum / n < .55 || bh < 3 || (d + e) / 2 > (yEnde - y0) * f) continue; const auf = bw * bh * 1.6 / (2 * (bw + bh)); aus.push([x0 + Math.max(0, a - auf) * (x1 - x0) / b, y0 + Math.max(0, d - auf) * (y1 - y0) / h, x0 + Math.min(b, c + 1 + auf) * (x1 - x0) / b, y0 + Math.min(h, e + 1 + auf) * (y1 - y0) / h]); }
   return aus;
 }
 async function liesZeile(ort, m, bild, [x0, y0, x1, y1]) {
   const b = Math.max(48, Math.min(3200, Math.ceil(48 * (x1 - x0) / (y1 - y0)))), t = probe(bild, x0, y0, x1, y1, b, 48, [.5, .5, .5], [.5, .5, .5]), r = Object.values(await m.lesen.run({ x: new ort.Tensor('float32', t, [1, 3, 48, b]) }))[0], [, T, K] = r.dims, p = r.data, z = []; let vor = 0, sicher = 0;
   for (let i = 0; i < T; i++) { let best = 0, w = -1; for (let k = 0; k < K; k++) { const v = p[i * K + k]; if (v > w) { w = v; best = k; } } if (best && best !== vor) { z.push({ c: m.zeichen[best] ?? '', x: x0 + (i + .5) / T * (x1 - x0) }); sicher += w; } vor = best; } return { text: z.map(q => q.c).join(''), sicher: z.length ? sicher / z.length : 0, zeichen: z, x0, y0, x1, y1 };
 }
+export const schriftSuchen = async (ort, bild, wo, lang) => finde(ort, await lade(ort), bild, wo, lang), schriftLesen = async (ort, bild, k) => liesZeile(ort, await lade(ort), bild, k);
 export async function liesSchrift(ort, bild, { bereiche = null, lang = 1600, direkt = false, genau = false } = {}) {
   /* Einzelne Zeilen, deren Kasten schon feststeht */
   if (direkt) { const m = await lade(ort), aus = []; for (const k of bereiche) aus.push(await liesZeile(ort, m, bild, k)); return aus; }

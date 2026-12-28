@@ -9,7 +9,7 @@ PDF.js (fremd/pdf): Mozilla, Apache 2.0, siehe LICENSE.txt dort.
 lamejs (fremd/lame.min.js): LGPL.
 Jost und Inter (schrift/): SIL Open Font License 1.1, Texte liegen daneben.
 Lesemodell (lesemodell/): copisteria von KobiMusic, Apache 2.0, in der JavaScript-Fassung von MusicOCR (MIT) und Bruno Menon (Apache 2.0). Hinweise und Aenderungen in lesemodell/NOTICE.txt.
-Modelle copista-2m, copista-28m (KobiMusic) und DocAligner (DocsaidLab), Apache 2.0, werden von Hugging Face geladen.
+Modelle copista-2m, copista-28m (KobiMusic) und DocAligner (DocsaidLab), Apache 2.0. copista-2m und DocAligner liegen in lesemodell/modelle/, copista-28m wird bei Bedarf von Hugging Face geladen.
 ONNX Runtime Web 1.24.3 (fremd/ort): Microsoft, MIT, eine Stelle fuer iPhone-Speicher angepasst.
 Schrifterkennung (lesemodell/schrift): PP-OCRv5_mobile_det und latin_PP-OCRv5_mobile_rec von PaddlePaddle, Apache 2.0, unveraendert.
 PDF.js jetzt 6.2.108, mit OpenJPEG, JBIG2, QCMS, Zeichentabellen und Standardschriften, Lizenzen liegen in den Ordnern.

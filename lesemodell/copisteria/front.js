@@ -29,6 +29,7 @@ const ALIGN_TOL_SP = 2.0;
 const ALIGN_FRAC = 0.7;
 const ASSIGN_MAX_SP = 10.0;
 const EMPTY_BAR_MAX_SP = 4.0;
+const MUSIK = new Set(["note", "rest", "mRest", "multiRest", "mRpt", "multiRpt"]);
 const INK_LINK = 0.85;
 const INK_SPLIT = 0.4;
 const STAFF_PAPER_TOL = 0.04;
@@ -451,15 +452,38 @@ function leftSpan(a, b, pageLeft, lines = false) {
 	];
 }
 
-function inkLinks(mask, syms, a, b, pageLeft) {
+// Einklang: Auf Fotos steht der Strich am Anfang eines Systems oft nicht ganz senkrecht.
+function inkRunSchraeg(mask, x, y0, y1) {
+	const { data, width: W } = mask, a = Math.max(0, Math.round(y0)), b = Math.min(mask.height, Math.round(y1)), h = b - a, weit = Math.min(10, Math.floor(h * 0.07));
+	if (h < 2) return 1;
+	let best = 0;
+	for (let d = -weit; d <= weit; d += 2) {
+		let n = 0;
+		for (let y = a; y < b; y++) { const m = Math.round(x + d * ((y - a) / h - 0.5)); for (let q = Math.max(0, m - 2); q <= Math.min(W - 1, m + 2); q++) if (data[y * W + q]) { n++; break; } }
+		best = Math.max(best, n / h);
+		if (best > 0.98) break;
+	}
+	return best;
+}
+
+export function lueckenlos(mask, xa, xb, y0, y1) {
+	for (let x = Math.round(xa); x <= xb; x += 2) if (inkRunSchraeg(mask, x, y0, y1) >= 0.99) return true;
+	return false;
+}
+
+function inkLinks(mask, syms, a, b, pageLeft, anfang = null) {
 	const sp = (a.sp + b.sp) / 2;
 	const y0 = a.y1 + 1;
 	const y1 = b.y0 - 1;
-	const [lo, hi] = leftSpan(a, b, pageLeft);
+	const [lo, h0] = leftSpan(a, b, pageLeft);
+	// Einklang: Der Anfang eines Systems wird auf Fotos ungenau erkannt, dann zählt, wo die anderen beginnen
+	const hi = anfang === null ? h0 : Math.max(h0, Math.min(Math.max(a.x0, b.x0, anfang), Math.min(a.x0, b.x0) + 9 * sp) + 3 * sp);
 	let left = 0;
 	for (let x = Math.max(0, lo); x <= hi; x += 2) {
-		left = Math.max(left, inkRun(mask, x, y0, y1));
+		left = Math.max(left, inkRunSchraeg(mask, x, y0, y1));
 	}
+	// Ist die erste Zeile eingerückt, beginnt das System weiter rechts. Dort zählt nur ein Strich ganz ohne Lücke.
+	if (anfang !== null && left < INK_LINK && lueckenlos(mask, hi + 1, Math.min(a.x0, b.x0) + 25 * sp, y0, y1)) left = 1;
 	const lines = syms.filter(
 		(s) =>
 			s.fam === "barLine" &&
@@ -519,7 +543,7 @@ function openingLine(mask, a, b, pageLeft) {
 	const [, hi2] = leftSpan(a, b, pageLeft, true);
 	let best = 0;
 	for (let x = hi + 1; x <= hi2; x += 2) {
-		best = Math.max(best, inkRun(mask, x, a.y1 + 1, b.y0 - 1));
+		best = Math.max(best, inkRunSchraeg(mask, x, a.y1 + 1, b.y0 - 1));
 	}
 	return best;
 }
@@ -563,12 +587,12 @@ function buildSystems(syms, staves, mask, ink, levels, linksModel, forced) {
 		}
 	}
 	if (mask && staves.length > 1) {
-		const pageLeft = Math.min(...staves.map((st) => st.x0));
+		const pageLeft = Math.min(...staves.map((st) => st.x0)), anfaenge = staves.map((st) => st.x0).sort((p, q) => p - q), anfang = anfaenge[anfaenge.length >> 1];
 		let tone = null;
 		for (let k = 1; k < staves.length; k++) {
 			const a = staves[k - 1];
 			const b = staves[k];
-			const [left, bars] = inkLinks(mask, syms, a, b, pageLeft);
+			const [left, bars] = inkLinks(mask, syms, a, b, pageLeft, anfang);
 			let line = 0;
 			if (left < INK_LINK && bars < 0.5) {
 				line = openingLine(mask, a, b, pageLeft);
@@ -697,6 +721,12 @@ function jointBars(syms, staves, sy, mask) {
 		}
 	}
 	const xs = [left, ...cuts, right];
+	// Einklang: Schmale Stücke ohne eine einzige Note sind kein Takt (Klammer am Anfang, Schlussstrich)
+	const musik = syms.filter((m) => MUSIK.has(m.fam) && m.p >= 0.4 && S[0].y0 - 4 * sp <= m.cy && m.cy <= S[S.length - 1].y1 + 4 * sp);
+	const leer = (a, b) => !musik.some((m) => a <= m.cx && m.cx <= b);
+	while (xs.length > 2 && xs[xs.length - 1] - xs[xs.length - 2] < EMPTY_BAR_MAX_SP * sp && leer(xs[xs.length - 2], xs[xs.length - 1])) xs.splice(xs.length - 2, 1);
+	while (xs.length > 2 && xs[1] - xs[0] < 9 * sp && leer(xs[0], xs[1])) xs.splice(1, 1);
+	for (let k = 1; k < xs.length - 2; ) if (xs[k + 1] - xs[k] < EMPTY_BAR_MAX_SP * sp && leer(xs[k], xs[k + 1])) xs.splice(k, 2, (xs[k] + xs[k + 1]) / 2); else k++;
 	for (const st of S) {
 		const old = st.bars.map((i) => syms[i]);
 		const fresh = [];

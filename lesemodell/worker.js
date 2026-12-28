@@ -24,6 +24,7 @@ import {
 } from "./engine.js";
 import { joinTrees } from "./join.js";
 import { liesSchrift } from "./schrift.js"; // Einklang
+import { gedreht, lage } from "./lage.js"; // Einklang
 
 let current = null; // the run in progress, for errors raised outside it
 // the pages of the last recognition: { state (for edits), tree (to join) }
@@ -73,6 +74,10 @@ async function run(message, onProgress) {
 				onProgress,
 			});
 			return withScore(message.page, state, result);
+		}
+		case "lage": { // Einklang: quer oder auf dem Kopf liegende Blätter aufrichten
+			const viertel = await lage(await loadOrt(), message.image, message.mitSchrift);
+			return viertel ? gedreht(message.image, viertel) : null;
 		}
 		case "schrift": // Einklang: gedruckte Schrift lesen
 			return liesSchrift(await loadOrt(), message.image, message.wo);
