@@ -8,3 +8,7 @@ Notenblatt fotografieren, abspielen und einzelne Stimmen üben, direkt im Browse
 - **Sichern:** MP3, WAV, MIDI, MusicXML
 
 Aufbau: `app.js` Oberfläche, `noten.js` Stück, `satz.js` Notensatz, `klang.js` Klang, `lesen.js` und `lesemodell/` Notenlesen. Fremde Bestandteile: `LIZENZEN.txt`.
+
+## Version
+
+Die Nummer steht als `VERSION` in `app.js` und wird in den Einstellungen angezeigt. Bei jedem Update, das veröffentlicht wird, hochzählen: 1.0, 1.1, 1.2 und so weiter, bei einem großen Umbau 2.0. Dazu `LAGER` in `sw.js` um eins erhöhen.
