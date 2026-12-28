@@ -383,6 +383,8 @@ export function resultOf(reading, edited = new Set(), page = 0) {
 			family: "hairpin",
 			kind,
 			box: s.box.map(Number),
+			staff: s.staff,
+			p: r.cls.p * r.real.p,
 			from: a && noteKey(a.i),
 			to: z && noteKey(z.i),
 			edited: false,
@@ -440,6 +442,8 @@ export function resultOf(reading, edited = new Set(), page = 0) {
 			family: "dynamic",
 			value: r.cls.v.slice("dynam_".length),
 			box: s.box.map(Number),
+			staff: s.staff,
+			p: r.cls.p * r.real.p,
 			at: at && noteKey(at.i),
 			edited: false,
 		});

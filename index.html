@@ -19,11 +19,10 @@
 
   <main id="spielen" class="seite">
     <section id="buehne" aria-label="Abspielen">
-      <div class="oberzeile"><button id="zumachen" aria-label="Stück schließen und speichern"></button><h1 id="aussage">Einklang</h1><button id="holen" class="hol" aria-label="Herunterladen"></button><button id="mehr" class="mehr" aria-label="Mehr"></button></div>
+      <div class="oberzeile"><button id="zumachen" aria-label="Stück schließen und speichern"></button><h1 id="aussage">Einklang</h1><button id="holen" class="hol" aria-label="Herunterladen"></button><button id="mehr" class="mehr" aria-label="Mehr"></button><button id="aendern" class="haken" aria-label="Fertig"></button></div>
       <p id="neben" role="status"></p>
       <div class="spieler"><button id="spiel" class="spiel" aria-label="Abspielen"></button><div class="fahrt"><span class="zeit"><b id="takt"></b><span id="zeit"></span></span><div id="band" role="slider" tabindex="0" aria-label="Stelle im Stück" aria-valuemin="0"><canvas></canvas></div></div><button id="tempoknopf" aria-expanded="false" aria-controls="tempo"><b></b><span>Tempo</span></button>
         <div id="tempo" role="group" aria-label="Tempo in Vierteln pro Minute"><button data-t="-1" aria-label="Langsamer">−</button><input id="bpm" type="text" inputmode="numeric" maxlength="3" autocomplete="off" enterkeyhint="done" aria-label="Tempo eingeben"><button data-t="1" aria-label="Schneller">+</button><button id="tempozurueck"></button></div></div>
-      <button id="aendern">Fertig</button>
     </section>
     <div id="noten" class="rollt" tabindex="0" aria-label="Notenblatt"></div>
     <div id="stift" hidden></div>
@@ -32,6 +31,8 @@
 
   <main id="stuecke" class="seite" hidden>
     <header class="kopf"><h1 id="skopf"></h1><p id="sneben"></p></header>
+    <div id="sreiter" class="reiter" role="group" aria-label="Sammlungen"></div>
+    <div id="stun" hidden><button id="sspiel" class="neben">Alle abspielen</button><button id="saendern" class="neben">Bearbeiten</button><button id="sholen" class="hol neben" aria-label="Sammlung herunterladen"></button></div>
     <div class="rollt" id="sliste"></div>
     <button id="laden" class="wichtig">Noten laden</button>
   </main>
@@ -43,7 +44,7 @@
 
   <nav id="leiste" aria-label="Menü"><a href="#spielen">Spielen</a><a href="#stuecke">Stücke</a><a href="#stimmen">Stimmen</a></nav>
 </div>
-<dialog id="blatt" aria-labelledby="blattkopf"><div id="blattinhalt"></div></dialog>
+<dialog id="blatt" aria-labelledby="blattkopf"><div id="blattinhalt"></div><button id="blattzu" aria-label="Schließen"></button></dialog>
 <input id="kamera" type="file" accept="image/*" capture="environment" hidden>
 <input id="datei" type="file" multiple hidden>
 <div id="meldung" role="alert" hidden></div>

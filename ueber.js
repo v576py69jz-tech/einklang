@@ -27,16 +27,54 @@ export function deute(zeilen, band) {
   const a = aus.filter(q => q.art === 'akkord'); for (const o of a) for (const u of a) if (o !== u && !u.weg && !o.weg && !o.w.includes('/') && Math.abs(o.x - u.x) < sp * 2 && o.y - u.y > 1.2 && o.y - u.y < 4 && /^[A-H][b#]?$/.test(u.w)) { o.w += '/' + u.w; o.y = u.y; u.weg = true; }
   return aus.filter(q => !q.weg);
 }
+/* Eine Gabel am Bild nachmessen: Auf welcher Seite geht sie auf? Gibt { w: '<' oder '>', x0, x1 } zurück, oder null, wenn es ein Bogen oder etwas anderes ist. bild: Bildpunkte, kasten in Punkten */
+export function gabelAmBild(bild, [x0, y0, x1, y1], sp) {
+  const { data, width: B, height: H } = bild, rand = sp * .35, a = Math.max(0, Math.round(y0 - rand)), b = Math.min(H - 1, Math.round(y1 + rand)), weite = [], spalten = [], N = 48; if (x1 - x0 < sp * 2) return null;
+  for (let i = 0; i < N; i++) {
+    const x = Math.min(B - 1, Math.max(0, Math.round(x0 + (x1 - x0) * (i + .5) / N))), laeufe = []; let an = -1; for (let y = a; y <= b + 1; y++) { const p = (y * B + x) * 4, dunkel = y <= b && data[p] + data[p + 1] + data[p + 2] < 420; if (dunkel && an < 0) an = y; else if (!dunkel && an >= 0) { laeufe.push([(an + y - 1) / 2, y - an]); an = -1; } }
+    const fein = laeufe.filter(l => l[1] < sp * .55); spalten.push([x, fein]); weite.push(fein.length ? fein.at(-1)[0] - fein[0][0] : laeufe.length ? 0 : null);
+  }
+  const mitte = l => { const q = l.filter(v => v !== null).sort((a, b) => a - b); return q.length ? q[q.length >> 1] : null; }, t = [0, 1, 2, 3].map(k => mitte(weite.slice(k * N / 4, (k + 1) * N / 4))); if (t.some(v => v === null)) return null;
+  const auf = t[3] - t[0], steigt = [0, 1, 2].filter(k => Math.sign(t[k + 1] - t[k]) === Math.sign(auf)).length; if (Math.abs(auf) < sp * .28 || steigt < 2 || Math.max(t[0], t[3]) < sp * .45) return null;
+  /* Die beiden Linien von der Mitte aus bis zu ihren Enden verfolgen, der Kasten des Modells ist oft zu kurz oder zu lang */
+  const dunkel = (x, y) => { const p = (y * B + x) * 4; return data[p] + data[p + 1] + data[p + 2] < 420; }, folge = (x, y, s) => { let luecke = 0, letzt = x; for (let n = 0; n < sp * 90; n++) { x += s; if (x < 0 || x >= B) break; let da = null; for (const d of [0, -1, 1, -2, 2]) { const q = Math.round(y) + d; if (q >= 0 && q < H && dunkel(x, q)) { da = q; break; } } if (da === null) { if (++luecke > 3) break; continue; } luecke = 0; letzt = x; let o = da, u = da; while (o > 0 && da - o < sp && dunkel(x, o - 1)) o--; while (u < H - 1 && u - da < sp && dunkel(x, u + 1)) u++; if (u - o < sp * .4) y += ((o + u) / 2 - y) * .5; } return letzt; };
+  const start = spalten.slice(N * .3, N * .8).filter(([, f]) => f.length === 2 && f[1][0] - f[0][0] > sp * .2), von = [], bis = []; for (const [x, f] of start) for (const l of f) { von.push(folge(x, l[0], -1)); bis.push(folge(x, l[0], 1)); } const m = mitte(von), n = mitte(bis), gut = start.length > 2 && n - m > sp * 2; return { w: auf > 0 ? '<' : '>', x0: gut ? m : x0, x1: gut ? n : x1 };
+}
+/* Wie viele f stehen da? Die Breite sagt es sicherer als das Modell. */
+export const zaehleF = (w, breite, sp) => /^f+$/.test(w) ? 'f'.repeat(breite < sp * 2.6 ? 1 : breite < sp * 3.65 ? 2 : breite < sp * 4.75 ? 3 : 4) : w;
+/* Wo in einer Zeile welcher Einsatz steht. l: Ticks seit Zeilenanfang */
+function einsaetzeVon(hier) {
+  const einsaetze = [], breiten = []; let l = 0; for (const t of hier) { const je = new Map(); t.sys.forEach(y => y.st.forEach(v => { let z = 0; for (const e of v) { const b = e.b?.filter(Boolean); if (b?.length && !e.ganz) { const x = Math.min(...b.map(b => b[1])); je.set(z, Math.min(je.get(z) ?? 1e9, x)); if (e.n?.length) breiten.push(b[0][3]); } z += dauer(e); } })); if (!je.has(0)) je.set(0, t.feld.x0 + 14); [...je].sort((a, b) => a[0] - b[0]).filter((p, i, l) => !i || p[1] > l[i - 1][1]).forEach(([z, x]) => einsaetze.push({ t, z, x, l: l + z })); l += laenge(t); }
+  return { einsaetze, breite: (breiten.sort((a, b) => a - b)[breiten.length >> 1] || 11) / 2, ende: l };
+}
+/* Lautstärken und Gabeln in die Takte legen. Stehen sie an mehreren Systemen gleich, gelten sie für alle.
+   Steht etwas nur an einem System und singt das andere dort nach eigenen Zeichen, gilt es nur für dieses. y: Nummern der Systeme, ohne y für alle. d: Länge in Ticks */
+function legeLaut(s, laut, funde) {
+  const gruppe = []; s.teile.forEach((p, i) => { for (let k = 0; k < p.sys; k++) gruppe.push(p.sys > 1 ? 'k' + i : 'chor'); }); const alle = gruppe.map((_, i) => i);
+  for (const { seite, zeile, n, sp, l } of laut) {
+    const hier = s.takte.filter(t => t.feld && t.feld.seite === seite && t.feld.zeile === zeile); if (!hier.length) continue; const { einsaetze: E, breite, ende } = einsaetzeVon(hier), sicher = n === alle.length;
+    const rohe = l.filter(q => q.p > .6 || l.some(o => o !== q && o.k !== q.k && o.art === q.art && Math.abs(o.x0 - q.x0) < 24)).filter(q => q.art === 'dyn' ? /^(p{1,4}|m[pf]|f{1,4}|sfz?|fz|rfz?|sfp|fp)$/.test(q.w) : q.x1 - q.x0 > sp * 2.4).map(q => ({ ...q, m: (q.x0 + q.x1) / 2 }));
+    /* Was nur die Schrifterkennung gesehen hat, zählt auch, aber weniger */
+    for (const f of funde.filter(f => f.seite === seite && f.zeile === zeile)) for (const q of f.teile) if (q.art === 'dyn') rohe.push({ art: 'dyn', w: q.w, p: rohe.some(o => o.art === 'dyn' && Math.abs(o.m - q.m) < 22) ? .45 : .7, x0: q.m - 8, x1: q.m + 8, m: q.m, k: 0 });
+    const b = []; for (const q of rohe.sort((a, b) => b.p - a.p)) { const da = b.find(o => o.art === q.art && (q.art === 'dyn' ? Math.abs(o.m - q.m) < 22 : o.w === q.w && Math.abs(o.x0 - q.x0) < 32 && Math.abs(o.x1 - q.x1) < 42)); if (da) { da.je.set(q.w, (da.je.get(q.w) || 0) + q.p); da.K.add(q.k); } else b.push({ ...q, je: new Map([[q.w, q.p]]), K: new Set([q.k]) }); }
+    const feste = b.filter(q => q.art === 'dyn'), wo = (x, zu) => { const nah = E.reduce((a, c) => Math.abs(c.x - x) < Math.abs(a.x - x) ? c : a); if (Math.abs(nah.x - x) < zu) return nah.l; const j = E.findLastIndex(c => c.x <= x); if (j < 0) return 0; const a = E[j], c = E[j + 1] || { l: ende, x: hier.at(-1).feld.x1 }; return Math.round((a.l + (c.l - a.l) * Math.min(1, (x - a.x) / (c.x - a.x || 1))) / 240) * 240; };
+    for (const q of feste) { q.w = [...q.je].sort((a, b) => b[1] - a[1])[0][0]; q.l = wo(q.m - breite, 20); }
+    for (const q of b) {
+      const G = alle.filter(i => gruppe[i] === gruppe[[...q.K][0]]), andere = G.filter(i => !q.K.has(i)), eigen = sicher && andere.length && b.some(o => o !== q && [...o.K].some(k => andere.includes(k)) && ![...q.K].some(k => o.K.has(k)) && o.x0 < q.x1 + 70 && o.x1 > q.x0 - 70), y = !sicher ? null : eigen ? [...q.K].sort((a, b) => a - b) : G.length < alle.length ? G : null;
+      let von = q.l, d; if (q.art === 'gabel') { const v = feste.filter(o => q.x0 - o.x1 > -6 && q.x0 - o.x1 < 16).sort((a, b) => b.x1 - a.x1)[0], n = feste.filter(o => o.x0 - q.x1 > -6 && o.x0 - q.x1 < 26).sort((a, b) => a.x0 - b.x0)[0]; von = v ? v.l : wo(q.x0 - breite, 12); const bis = n ? n.l : wo(q.x1 - breite * .4, 10); d = bis - von; if (d < 240) d = Math.max(480, d); if (von + d > ende) d = ende - von; if (d < 240) continue; }
+      let rest = von, t = hier[0]; for (const h of hier) { t = h; const L = laenge(h); if (rest < L - 2 || h === hier.at(-1)) break; rest -= L; } (t.ueber ||= []).push({ z: Math.max(0, Math.round(rest)), art: q.art, w: q.w, ...(d ? { d: Math.round(d) } : {}), ...(y ? { y } : {}) });
+    }
+  }
+}
 /* Die gedeuteten Zeichen in die Takte legen. funde: [{ seite, zeile, teile }] */
-export function legeAn(s, funde) {
+export function legeAn(s, funde, laut = []) {
   const still = t => t.sys.every(y => y.st.every(v => v.every(e => !e.n?.length))); let marke = '', zweifach = false;
   for (const { seite, zeile, teile } of funde) {
     const hier = s.takte.filter(t => t.feld && t.feld.seite === seite && t.feld.zeile === zeile); if (!hier.length) continue; const naechster = (l, f) => l.reduce((a, b) => f(b) < f(a) ? b : a);
     /* Wo in dieser Zeile welcher Einsatz steht */
-    const einsaetze = [], breiten = []; for (const t of hier) { const je = new Map(); t.sys.forEach(y => y.st.forEach(v => { let z = 0; for (const e of v) { const b = e.b?.filter(Boolean); if (b?.length && !e.ganz) { const x = Math.min(...b.map(b => b[1])); je.set(z, Math.min(je.get(z) ?? 1e9, x)); if (e.n?.length) breiten.push(b[0][3]); } z += dauer(e); } })); if (!je.has(0)) je.set(0, t.feld.x0 + 14); [...je].sort((a, b) => a[0] - b[0]).filter((p, i, l) => !i || p[1] > l[i - 1][1]).forEach(([z, x]) => einsaetze.push({ t, z, x })); }
-    const breite = (breiten.sort((a, b) => a - b)[breiten.length >> 1] || 11) / 2;
+    const { einsaetze, breite } = einsaetzeVon(hier);
     for (const q of teile) {
-      if (q.art === 'nr') { hier[0].nr = q.n; if (q.zwei) zweifach = true; continue; } if (q.art === 'pause') { const l = hier.filter(still); if (l.length) { const t = naechster(l, t => Math.abs((t.feld.x0 + t.feld.x1) / 2 - q.x)); if (q.x > t.feld.x0 - 30 && q.x < t.feld.x1 + 10) t.mehr = q.n; } continue; }
+      if (q.art === 'dyn' && laut.length) continue; if (q.art === 'nr') { hier[0].nr = q.n; if (q.zwei) zweifach = true; continue; } if (q.art === 'pause') { const l = hier.filter(still); if (l.length) { const t = naechster(l, t => Math.abs((t.feld.x0 + t.feld.x1) / 2 - q.x)); if (q.x > t.feld.x0 - 30 && q.x < t.feld.x1 + 10) t.mehr = q.n; } continue; }
       /* Marken und Abschnitte stehen am Taktstrich, alles andere über seiner Zählzeit */
       if (q.art === 'marke' || q.art === 'abschnitt') { if (q.art === 'marke') { const w = q.w.charCodeAt(0) - (marke ? marke.charCodeAt(0) : 64); if (w < 1 || w > 4) continue; marke = q.w; } const m = q.art === 'abschnitt' && teile.find(o => o.art === 'marke' && o.x < q.x && q.x - o.x < 60 && Math.abs(o.y - q.y) < 1.5), t = naechster(hier, t => Math.abs(t.feld.x0 - (m || q).x)); (t.ueber ||= []).push({ z: 0, art: q.art, w: q.w, ...(m ? { an: 1 } : {}) }); continue; }
       /* Akkorde und Lautstärken stehen mittig über ihrer Note, Worte beginnen dort */
@@ -45,7 +83,8 @@ export function legeAn(s, funde) {
       (t.ueber ||= []).push({ z: Math.round(z), art: q.art, w: q.w });
     }
   }
-  for (const t of s.takte) if (t.ueber) { const da = new Set(); t.ueber = t.ueber.filter(q => { const k = q.art + q.z + (q.art === 'abschnitt' ? q.w : ''); return !da.has(k) && da.add(k); }).sort((a, b) => a.z - b.z); }
+  legeLaut(s, laut, funde);
+  for (const t of s.takte) if (t.ueber) { const da = new Set(); t.ueber = t.ueber.filter(q => { const k = q.art + q.z + (q.art === 'abschnitt' || q.art === 'gabel' ? q.w : '') + (q.y || ''); return !da.has(k) && da.add(k); }).sort((a, b) => a.z - b.z); }
   pausentakte(s, still, zweifach); return s;
 }
 /* Steht eine 3 über dem Balken, sind es drei Takte Pause. Danach wird mit den gedruckten Taktzahlen nachgezählt. */

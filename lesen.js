@@ -3,7 +3,7 @@
    2. In Claude sind fremde Adressen gesperrt, dort liest Claude selbst. */
 import { dokument, male, textzeilen } from './papier.js';
 import { titelAus, textAn, silbenAus, stricheAn } from './titel.js';
-import { deute, legeAn, akkord } from './ueber.js';
+import { deute, legeAn, akkord, gabelAmBild, zaehleF } from './ueber.js';
 import { ausKurz, ausXML, anhaengen, gleicheSchluessel, teileDoppelte, teilbar, teileAuf, benenne } from './noten.js';
 const AUFTRAG = `Du liest eine gedruckte Notenseite und schreibst sie exakt ab. Schreibe nur, was gedruckt ist. Verlass dich nicht auf dein Gedächtnis, auch wenn du das Stück kennst, denn Tonart und Satz können abweichen.
 
@@ -56,7 +56,7 @@ async function feiner(l, band, lies1) {
   } return aus;
 }
 async function liesCopista(seiten, { signal, stand, groesse }) {
-  let xml = '', titel = '', von = '', tempo = 0; const felder = new Map(), takte = [], blatt = [], dateien = [], texte = [], funde = [];
+  let xml = '', titel = '', von = '', tempo = 0; const felder = new Map(), takte = [], blatt = [], dateien = [], texte = [], funde = [], laut = [];
   for (let i = 0; i < seiten.length; i++) {
     const q = seiten[i]; stand(i, 0, 'Seite wird vorbereitet'); const bild = await pixel(q); let ecken = null;
     /* Nur Fotos haben einen Rand und liegen schräg. Zum Lesen wird eine gerade Kopie gerechnet, die Orte werden danach auf das Original zurückgerechnet. */
@@ -65,6 +65,8 @@ async function liesCopista(seiten, { signal, stand, groesse }) {
     const r = await ruf('recognize', { size: groesse, image: seite, page: i, count: seiten.length }, p => stand(i, .05 + p.ratio * .8, /download/.test(p.stage) ? 'Lesemodell wird geladen' : /init/.test(p.stage) ? 'Lesemodell startet' : 'Noten werden gelesen'), signal); xml = r.musicXml;
     const sys = r.staves.map(s => ({ x0: s.x0 * f, x1: s.x1 * f, y0: s.y0 * f, y1: s.y1 * f, sp: s.sp * f })), je = new Map(); for (const s of r.symbols) if (s.family === 'note' || s.family === 'rest') { felder.set(s.id, [i, ...[s.box[0], s.box[1], s.box[2] - s.box[0], s.box[3] - s.box[1]].map(v => Math.round(v * f * 10) / 10), s.staff]); if (s.staff >= 0) sys[s.staff].system = s.system; }
     void je; for (const t of r.takte) takte.push({ seite: i, zeile: t.system, x0: t.x0 * f, x1: t.x1 * f, y0: Math.max(0, t.y0 * f), y1: Math.min(hf, t.y1 * f) });
+    /* Lautstärken und Gabeln erkennt das Lesemodell als Zeichen, mit dem Notensystem, an dem sie stehen */
+    for (const n of new Set(sys.map(s => s.system))) { const mein = sys.map((s, k) => ({ ...s, k })).filter(s => s.system === n).sort((a, b) => a.y0 - b.y0), l = r.symbols.filter(q => (q.family === 'dynamic' || q.family === 'hairpin') && mein.some(s => s.k === q.staff)).map(q => { const g = q.family === 'hairpin' && gabelAmBild(seite, q.box, mein[0].sp / f); return { art: g === false ? 'dyn' : 'gabel', w: g === false ? q.p < .92 ? zaehleF(q.value, (q.box[2] - q.box[0]) * f, mein[0].sp) : q.value : g?.w, p: q.p, x0: (g ? g.x0 : q.box[0]) * f, x1: (g ? g.x1 : q.box[2]) * f, k: mein.findIndex(s => s.k === q.staff) }; }).filter(q => q.w); laut.push({ seite: i, zeile: n, n: mein.length, sp: mein[0].sp, l }); }
     if (!sys.length) continue; stand(i, .88, 'Titel und Text werden gelesen');
     /* Schrift: zuerst der Text in der PDF, sonst wird er vom Bild gelesen */
     const oben = Math.min(...sys.map(s => s.y0)), baender = sys.map((s, k) => { const u = Math.min(hf, ...sys.filter(o => o.y0 > s.y1).map(o => o.y0)); return { k, y0: s.y1 + s.sp * .6, y1: Math.min(u - .2 * s.sp, s.y1 + s.sp * 15), sp: s.sp, naechste: u, system: s.system }; });
@@ -81,7 +83,7 @@ async function liesCopista(seiten, { signal, stand, groesse }) {
   }
   let r; try { r = ausXML(xml, '', felder); } catch { throw new Error('Hier habe ich keine Noten gefunden. Fotografiere gerade von oben, mit viel Licht.'); }
   const s = r.stueck; if (!s.takte.some(t => t.sys.some(y => y.st.some(v => v.some(e => e.n?.length))))) throw new Error('Hier habe ich keine Noten gefunden. Fotografiere gerade von oben, mit viel Licht.');
-  const datei = (seiten[0].name || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim(); s.titel = titel || (datei && !/^(img|image|foto|photo|scan|dsc|bild)?[\s\d._-]*$/i.test(datei) ? datei : 'Blatt vom ' + new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })); s.von = von; if (tempo) { const [z, w] = s.takte[0].zeit; s.bpm = Math.min(330, Math.round(tempo * (w === 8 && z % 3 === 0 ? 1.5 : 1))); } s.takte.forEach((t, i) => { if (takte[i]) t.feld = takte[i]; }); s.blatt = blatt; s.dateien = dateien; const text = textAn(s, texte); s.gerichtet = 0; gleicheSchluessel(s); teileDoppelte(s); legeAn(s, funde); const zwei = teilbar(s).map((x, i) => x && s.teile[i].sys === 1); if (zwei.some(Boolean)) teileAuf(s, zwei); else benenne(s); return { stueck: s, fehler: 0, passt: true, ohneText: !text, text, titel: !!titel };
+  const datei = (seiten[0].name || '').replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim(); s.titel = titel || (datei && !/^(img|image|foto|photo|scan|dsc|bild)?[\s\d._-]*$/i.test(datei) ? datei : 'Blatt vom ' + new Date().toLocaleDateString('de-DE', { day: 'numeric', month: 'long' })); s.von = von; if (tempo) { const [z, w] = s.takte[0].zeit; s.bpm = Math.min(330, Math.round(tempo * (w === 8 && z % 3 === 0 ? 1.5 : 1))); } s.takte.forEach((t, i) => { if (takte[i]) t.feld = takte[i]; }); s.blatt = blatt; s.dateien = dateien; const text = textAn(s, texte); s.gerichtet = 0; gleicheSchluessel(s); teileDoppelte(s); legeAn(s, funde, laut); const zwei = teilbar(s).map((x, i) => x && s.teile[i].sys === 1); if (zwei.some(Boolean)) teileAuf(s, zwei); else benenne(s); return { stueck: s, fehler: 0, passt: true, ohneText: !text, text, titel: !!titel };
 }
 export async function lies(seiten, { signal, stand, groesse = '2m' }) {
   if (!inClaude()) return liesCopista(seiten, { signal, stand, groesse });
