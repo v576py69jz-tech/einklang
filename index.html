@@ -13,18 +13,17 @@
 <link rel="stylesheet" href="stil.css">
 <script>try{var g=JSON.parse(localStorage.getItem('einklang')||'{}');document.documentElement.dataset.farbe=g.farbe||'klar';if(g.licht)document.documentElement.dataset.licht=g.licht}catch(e){}</script>
 </head>
-<body data-modus="auto">
+<body>
 <div id="app">
-  <div id="modus" role="radiogroup" aria-label="Modus"><button role="radio" data-modus="auto">Auto</button><button role="radio" data-modus="erweitert">Erweitert</button></div>
   <button id="rad" type="button" aria-label="Einstellungen"><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2.2" d="M3 7h9M18 7h3M3 17h3M12 17h9"/><circle cx="15" cy="7" r="2.8" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="9" cy="17" r="2.8" fill="none" stroke="currentColor" stroke-width="2.2"/></svg></button>
 
   <main id="spielen" class="seite">
     <section id="buehne" aria-label="Abspielen">
-      <div class="worte"><button id="zumachen" aria-label="Stück schließen und speichern"></button><h1 id="aussage">Einklang</h1><p id="neben" role="status"></p></div>
-      <div class="spieler"><button id="spiel" class="spiel" aria-label="Abspielen"></button><span class="zeit"><b id="takt"></b><span id="zeit"></span></span>
-        <div id="tempo" role="group" aria-label="Tempo in Vierteln pro Minute"><button data-t="-1" aria-label="Langsamer">−</button><input id="bpm" type="text" inputmode="numeric" maxlength="3" autocomplete="off" enterkeyhint="done" aria-label="Tempo eingeben"><button data-t="1" aria-label="Schneller">+</button></div></div>
-      <div class="strecke"><div id="band" role="slider" tabindex="0" aria-label="Stelle im Stück" aria-valuemin="0"><canvas></canvas></div><button id="ansicht" hidden>Partitur</button><button id="holen" aria-label="Audio und Noten herunterladen">Audio</button></div>
-      <div class="werkzeug erw"><button id="fein">Feineinstellung</button><button id="aendern" aria-pressed="false">Ändern</button></div>
+      <div class="oberzeile"><button id="zumachen" aria-label="Stück schließen und speichern"></button><h1 id="aussage">Einklang</h1><button id="holen" class="hol" aria-label="Herunterladen"></button><button id="mehr" class="mehr" aria-label="Mehr"></button></div>
+      <p id="neben" role="status"></p>
+      <div class="spieler"><button id="spiel" class="spiel" aria-label="Abspielen"></button><div class="fahrt"><span class="zeit"><b id="takt"></b><span id="zeit"></span></span><div id="band" role="slider" tabindex="0" aria-label="Stelle im Stück" aria-valuemin="0"><canvas></canvas></div></div><button id="tempoknopf" aria-expanded="false" aria-controls="tempo"><b></b><span>Tempo</span></button>
+        <div id="tempo" role="group" aria-label="Tempo in Vierteln pro Minute"><button data-t="-1" aria-label="Langsamer">−</button><input id="bpm" type="text" inputmode="numeric" maxlength="3" autocomplete="off" enterkeyhint="done" aria-label="Tempo eingeben"><button data-t="1" aria-label="Schneller">+</button><button id="tempozurueck"></button></div></div>
+      <button id="aendern">Fertig</button>
     </section>
     <div id="noten" class="rollt" tabindex="0" aria-label="Notenblatt"></div>
     <div id="stift" hidden></div>
