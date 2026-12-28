@@ -39,7 +39,7 @@ function pult(c, teile, o, roh) {
 }
 const swingen = (t, an) => { if (!an) return t; const v = Math.floor(t / PPQ) * PPQ, x = (t - v) / PPQ; return v + PPQ * (x <= .5 ? x * 4 / 3 : 2 / 3 + (x - .5) * 2 / 3); };
 const kurve = (n, rate) => n.vv ? n.vv.map(([t, v]) => [t / rate, v]) : null;
-const kurz = (n, o) => { const a = swingen(n.t, o.swing), b = swingen(n.t + n.d, o.swing); return [a, (b - a) * (n.st ? n.te ? .75 : .5 : n.te ? 1 : .97)]; };
+const kurz = (n, o) => { const a = swingen(n.t, o.swing), b = swingen(n.t + n.d, o.swing); return [a, (b - a) * (n.st ? .5 : .97)]; };
 
 /* Der Spieler rechnet in Ticks. Tempo, Schleife und Lautstärken lassen sich im Lauf ändern. */
 export class Spieler extends EventTarget {

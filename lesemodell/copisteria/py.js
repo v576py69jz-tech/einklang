@@ -49,31 +49,10 @@ export function percentileSorted(sorted, q) {
 	return lerp(sorted[lo], sorted[hi], pos - lo);
 }
 
-// Einklang: Der k-te Wert ohne vollständiges Sortieren, dahinter stehen danach nur größere oder gleiche
-function waehle(a, k) {
-	let l = 0, r = a.length - 1;
-	while (l < r) {
-		const m = (l + r) >> 1, p = a[l] < a[m] ? (a[m] < a[r] ? a[m] : a[l] < a[r] ? a[r] : a[l]) : a[l] < a[r] ? a[l] : a[m] < a[r] ? a[r] : a[m];
-		let i = l, j = r;
-		while (i <= j) {
-			while (a[i] < p) i++;
-			while (a[j] > p) j--;
-			if (i <= j) { const t = a[i]; a[i] = a[j]; a[j] = t; i++; j--; }
-		}
-		if (k <= j) r = j; else if (k >= i) l = i; else break;
-	}
-	return a[k];
-}
-const kleinster = (a, von) => { let m = Number.POSITIVE_INFINITY; for (let i = von; i < a.length; i++) if (a[i] < m) m = a[i]; return m; };
-
 /** np.percentile(values, q) for any array of numbers. */
 export function percentile(values, q) {
-	const n = values.length;
-	if (n < 512) {
-		return percentileSorted(Float64Array.from(values).sort(), q);
-	}
-	const a = new Float64Array(values), pos = ((n - 1) * q) / 100, lo = Math.floor(pos), x = waehle(a, lo);
-	return lerp(x, lo + 1 < n ? kleinster(a, lo + 1) : x, pos - lo);
+	const sorted = Float64Array.from(values).sort();
+	return percentileSorted(sorted, q);
 }
 
 /** np.percentile over a uint8 array, via its histogram (exact, no sort). */
@@ -102,10 +81,6 @@ export function percentileU8(values, q) {
 
 /** np.median: the mean of the two middle values on an even count. */
 export function median(values) {
-	if (values.length >= 512) {
-		const a = new Float64Array(values), n = a.length, k = n % 2 ? n >> 1 : n / 2 - 1, x = waehle(a, k);
-		return n % 2 ? x : (x + kleinster(a, k + 1)) / 2;
-	}
 	const s = Float64Array.from(values).sort();
 	const n = s.length;
 	if (n === 0) {

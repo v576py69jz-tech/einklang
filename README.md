@@ -2,7 +2,7 @@
 
 Notenblatt fotografieren, abspielen und einzelne Stimmen üben, direkt im Browser. Kein Server, kein Konto.
 
-- **Lesen:** Foto oder PDF mit copista (offenes Modell, liegt in `lesemodell/modelle/`, wird beim ersten Lesen einmal geladen), dazu MusicXML und MXL
+- **Lesen:** Foto oder PDF mit copista (offenes Modell, wird einmal von Hugging Face geladen), dazu MusicXML und MXL
 - **Spielen:** 32 Klänge, Tempo, Tonhöhe, Schleife, Metronom, Swing
 - **Üben:** eine Stimme nach vorn, die anderen leise
 - **Sichern:** MP3, WAV, MIDI, MusicXML

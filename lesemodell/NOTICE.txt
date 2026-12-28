@@ -63,8 +63,3 @@ engine.js gibt ausserdem die Lage der Takte auf der Seite heraus (taktfelder).
 Änderungen für Einklang: Die Zeitwerte aller Systeme und Stimmen eines Taktes werden gemeinsam bestimmt
 (gemeinsam.js, eigener Code), dazu Anpassungen in copisteria/write.js (Stimmen nach Halsrichtung,
 versetzte Köpfe, eingeklammerte Vorzeichen) und in engine.js (Taktart über Seiten hinweg).
-
-modelle/ enthaelt unveraenderte Kopien aus https://huggingface.co/pauldubois98/musicocr-models (Stand 049d45c):
-copista-2m (KobiMusic, Apache-2.0, siehe copisteria-Apache-2.0.txt) und DocAligner lcnet100 (DocsaidLab, Apache-2.0,
-siehe docaligner-Apache-2.0.txt), beide nach ONNX umgewandelt.
-messen.js und ergebnis.js sind eigener Code.

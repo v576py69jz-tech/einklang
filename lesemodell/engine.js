@@ -11,16 +11,13 @@ import { recognizePage } from "./copisteria/index.js";
 import { readRevised } from "./copisteria/read.js";
 import { createModels, META_FILE, modelFiles } from "./copisteria/runtime.js";
 import { addedDets, applyEdits, boxKey, resultOf, stavesOf } from "./edit.js";
-import { ausLesung } from "./ergebnis.js"; // Einklang
-import { messeNach } from "./messen.js"; // Einklang
 
 // Für Einklang geändert (27.12.2026): ohne Vite, Modelle von einem festen Stand bei Hugging Face, nur WASM.
 const MODELS_URL = "https://huggingface.co/pauldubois98/musicocr-models/resolve/049d45cf85545b169392bc4376b7cf0570408f44/";
-// Dieselben Dateien liegen auch bei der App selbst. Erst wenn sie dort fehlen, wird Hugging Face gefragt.
-const quellen = (file) => [new URL("./modelle/" + file, import.meta.url).href, MODELS_URL + file];
 const CACHE_PREFIX = "einklang-modelle-";
 const META_CACHE = "einklang-meta";
 
+let letzterTakt = null; // Einklang
 let ort = null;
 let metaPromise = null;
 let modelCache = null; // the cache of the current model version
@@ -31,10 +28,7 @@ export async function loadOrt() {
 	if (!ort) {
 		ort = await import("../fremd/ort/ort.wasm.min.mjs");
 		ort.env.wasm.wasmPaths = new URL("../fremd/ort/", import.meta.url).href;
-		// Auf mehreren Kernen nur, wenn lesen.js es erlaubt (Abfrage der Adresse) und der Browser es freigibt
-		const kerne = self.crossOriginIsolated ? Number(new URL(self.location.href).searchParams.get("kerne")) || 1 : 1;
-		ort.env.wasm.numThreads = kerne;
-		if (kerne > 1) ort.env.wasm.initTimeout = 20000;
+		ort.env.wasm.numThreads = 1;
 		ort.env.logLevel = "error";
 	}
 	return ort;
@@ -105,8 +99,7 @@ async function fetchCached(file, onProgress) {
 	if (cached) {
 		return readBody(cached, onProgress);
 	}
-	const [hier, dort] = quellen(file);
-	const bytes = await download(hier, onProgress).catch(() => download(dort, onProgress));
+	const bytes = await download(url, onProgress);
 	if (modelCache) {
 		try {
 			await modelCache.put(url, new Response(bytes));
@@ -214,7 +207,7 @@ async function createSession(bytes, gpu) {
 }
 
 /**
- * The model metadata, cached copy first (the models are pinned). The
+ * The model metadata, network first (the cached copy only when offline). The
  * model cache is named after it, so a deploy with re-exported models never
  * serves stale files; caches of other versions are deleted.
  */
@@ -222,25 +215,22 @@ async function loadMeta() {
 	metaPromise ??= (async () => {
 		const url = MODELS_URL + META_FILE;
 		const metaCache = hasCaches() ? await caches.open(META_CACHE) : null;
-		// Der Stand der Modelle ist fest. Was schon auf dem Gerät liegt, gilt ohne Rückfrage, auch ohne Netz.
-		let text = await (await metaCache?.match(url))?.text();
-		for (const quelle of text ? [] : quellen(META_FILE)) {
-			try {
-				const response = await fetch(quelle);
-				if (!response.ok) {
-					throw new Error(`${response.status}`);
-				}
-				text = await response.text();
-				JSON.parse(text);
-				await metaCache?.put(url, new Response(text)).catch?.(() => {});
-				break;
-			} catch (error) {
-				text = null;
-				console.warn(`Modellangaben nicht geladen (${error.message}): ${quelle}`);
+		let text;
+		try {
+			const response = await fetch(url, { cache: "no-cache" });
+			if (!response.ok) {
+				throw new Error(`${response.status}`);
 			}
-		}
-		if (!text) {
-			throw new Error("Model metadata unavailable");
+			text = await response.text();
+			await metaCache?.put(url, new Response(text));
+		} catch (error) {
+			const cached = await metaCache?.match(url);
+			if (!cached) {
+				throw new Error(
+					`Model metadata unavailable (${error.message}): ${url} — run \`npm run fetch:models\``,
+				);
+			}
+			text = await cached.text();
 		}
 		if (hasCaches()) {
 			const name = CACHE_PREFIX + hash(text);
@@ -288,6 +278,33 @@ export async function prepare(size, { onProgress } = {}) {
 	};
 }
 
+/** Einklang: Wo die Takte auf der Seite stehen, in derselben Reihenfolge wie im MusicXML (siehe writeTree, columns). */
+function taktfelder({ layout: L }) {
+	const aus = [];
+	L.systems.forEach((sy, si) => {
+		const cols = sy.columns.filter((c) => c.length).map((c) => Math.max(...c));
+		const n = 1 + (cols.length ? Math.max(...cols) : -1);
+		const y0 = Math.min(...sy.staves.map((k) => L.staves[k].y0));
+		const y1 = Math.max(...sy.staves.map((k) => L.staves[k].y1));
+		const sp = L.staves[sy.staves[0]].sp;
+		for (let c = 0; c < n; c++) {
+			let x0 = Infinity;
+			let x1 = -Infinity;
+			sy.staves.forEach((k, i) => {
+				sy.columns[i].forEach((cc, j) => {
+					if (cc === c) {
+						const b = L.syms[L.staves[k].bars[j]].box;
+						x0 = Math.min(x0, b[0]);
+						x1 = Math.max(x1, b[2]);
+					}
+				});
+			});
+			aus.push({ system: si, x0, x1, y0: y0 - 2.5 * sp, y1: y1 + 2.5 * sp });
+		}
+	});
+	return aus.map((t) => ({ ...t, x0: Number(t.x0), x1: Number(t.x1), y0: Number(t.y0), y1: Number(t.y1) }));
+}
+
 /**
  * Recognize an RGBA page (page `page` of the score). `state` (kept by the
  * worker, not posted) is what editRecognition needs to apply hand edits
@@ -307,8 +324,15 @@ export async function recognize(size, image, { page = 0, onProgress } = {}) {
 		onProgress: (p) =>
 			onProgress?.({ stage: p.stage, ratio: 0.2 + p.ratio * 0.8 }),
 	});
-	messeNach(reading, gray); // Einklang
-	const fertig = ausLesung(reading, page, gray); // Einklang
+	// Einklang: Taktart über Seiten hinweg
+	if (page === 0) {
+		letzterTakt = null;
+	}
+	const erste = reading.layout.systems[0]?.staves.map((k) => reading.layout.staves[k].bars[0]);
+	const gedruckt = erste?.length && reading.layout.syms.some((s) => s.bar === 0 && reading.layout.systems[0].staves.includes(s.staff) && reading.tok.get(s.i)?.real.p >= 0.5 && String(reading.tok.get(s.i).cls.v).startsWith("meterSig"));
+	if (page > 0 && letzterTakt && !gedruckt) {
+		reading.takt = letzterTakt;
+	}
 	const staves = stavesOf(reading);
 	const state = {
 		index: page,
@@ -320,7 +344,12 @@ export async function recognize(size, image, { page = 0, onProgress } = {}) {
 		reading,
 		adds: "[]",
 	};
-	return { ...fertig, staves, state };
+	const fertig = resultOf(reading, new Set(), page);
+	const zeiten = [...fertig.musicXml.matchAll(/<beats>(\d+)<\/beats>\s*<beat-type>(\d+)</g)];
+	if (zeiten.length) {
+		letzterTakt = `${zeiten.at(-1)[1]}/${zeiten.at(-1)[2]}`;
+	}
+	return { ...fertig, takte: taktfelder(reading), staves, state };
 }
 
 /**

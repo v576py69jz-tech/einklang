@@ -5,7 +5,7 @@
 // corners); the ONNX session is created by the caller (onnxruntime-web in
 // the worker, onnxruntime-node in scripts/eval/capture.mjs).
 
-import { dist, isConvex, orderQuad, quadArea } from "./geometry.js";
+import { isConvex, orderQuad, quadArea } from "./geometry.js";
 
 export const DOCALIGNER_FILE = "docaligner-lcnet100.onnx";
 export const DOCALIGNER_SIZE = 256;
@@ -123,70 +123,14 @@ export function docAlignerCorners(heatmap, dims, width, height) {
 	return quad;
 }
 
-/**
- * Einklang: Kann das ein fotografiertes Blatt sein? Gegenüberliegende Seiten
- * sind ähnlich lang, die Ecken ungefähr rechtwinklig.
- */
-export function wieEinBlatt(q) {
-	if (!q) {
-		return false;
-	}
-	const s = [0, 1, 2, 3].map((i) => dist(q[i], q[(i + 1) % 4]));
-	const gleich = (a, b) => Math.max(a, b) < 1.5 * Math.min(a, b);
-	if (!gleich(s[0], s[2]) || !gleich(s[1], s[3])) {
-		return false;
-	}
-	return q.every((p, i) => {
-		const a = q[(i + 1) % 4], b = q[(i + 3) % 4];
-		const c = ((a[0] - p[0]) * (b[0] - p[0]) + (a[1] - p[1]) * (b[1] - p[1])) / (dist(a, p) * dist(b, p) || 1);
-		return Math.abs(c) < 0.42;
-	});
-}
-
-/** Das Foto mit Rand ringsum und auf Wunsch gespiegelt, klein genug für das Modell. */
-function anders(rgba, width, height, rand, spiegel) {
-	const size = 512, out = new Uint8ClampedArray(4 * size * size), f = 1 + 2 * rand;
-	for (let y = 0; y < size; y++) {
-		const sy = Math.min(height - 1, Math.max(0, Math.round((((y + 0.5) / size) * f - rand) * height)));
-		for (let x = 0; x < size; x++) {
-			const u = ((x + 0.5) / size) * f - rand;
-			const sx = Math.min(width - 1, Math.max(0, Math.round((spiegel ? 1 - u : u) * width)));
-			const i = 4 * (sy * width + sx), o = 4 * (y * size + x);
-			for (let c = 0; c < 4; c++) {
-				out[o + c] = rgba[i + c];
-			}
-		}
-	}
-	return { rgba: out, size, zurueck: ([x, y]) => {
-		const u = (x / size) * f - rand;
-		return [(spiegel ? 1 - u : u) * width, ((y / size) * f - rand) * height];
-	} };
-}
-
 /** Run DocAligner with an ONNX Runtime session (web or node). */
 export async function detectCorners(ort, session, { data, width, height }) {
-	const lauf = async (rgba, w, h) => {
-		const input = new ort.Tensor(
-			"float32",
-			docAlignerInput(rgba, w, h),
-			[1, 3, DOCALIGNER_SIZE, DOCALIGNER_SIZE],
-		);
-		const outputs = await session.run({ img: input });
-		const heatmap = outputs.heatmap ?? outputs[Object.keys(outputs)[0]];
-		return docAlignerCorners(heatmap.data, heatmap.dims, w, h);
-	};
-	const erste = await lauf(data, width, height);
-	if (wieEinBlatt(erste)) {
-		return erste;
-	}
-	// Einklang: Findet das Modell keine vernünftige Seite, schaut es noch einmal anders hin
-	for (const [rand, spiegel] of [[0, true], [0.12, false], [0.12, true], [0.3, false], [0.3, true]]) {
-		const a = anders(data, width, height, rand, spiegel);
-		const q = await lauf(a.rgba, a.size, a.size);
-		const quad = q && orderQuad(q.map(a.zurueck));
-		if (wieEinBlatt(quad)) {
-			return quad;
-		}
-	}
-	return null;
+	const input = new ort.Tensor(
+		"float32",
+		docAlignerInput(data, width, height),
+		[1, 3, DOCALIGNER_SIZE, DOCALIGNER_SIZE],
+	);
+	const outputs = await session.run({ img: input });
+	const heatmap = outputs.heatmap ?? outputs[Object.keys(outputs)[0]];
+	return docAlignerCorners(heatmap.data, heatmap.dims, width, height);
 }
