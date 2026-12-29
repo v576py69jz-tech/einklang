@@ -157,6 +157,8 @@ function bogenAn(e, ev, { offen, pi }) {
   for (const z of l) if (z.getAttribute('type') === 'stop' && offen.has(nr(z))) { const { id, von } = offen.get(nr(z)); offen.delete(nr(z)); if (von !== ev) (ev.bz ||= []).push(id); else von.ba = von.ba.filter(q => q[0] !== id); }
   for (const z of l) if (z.getAttribute('type') === 'start') { const id = `x${pi}.${++bogenZahl}`, seite = z.getAttribute('placement') === 'below' || z.getAttribute('orientation') === 'under' ? 2 : 1; (ev.ba ||= []).push([id, seite]); offen.set(nr(z), { id, von: ev }); }
 }
+/* Steht vor der Note ein gedrucktes Vorzeichen? 1 ja, 2 in Klammern */
+const mitZeichen = (e, f) => { const a = f && e.querySelector('accidental'); return a ? Object.assign([...f], { 6: f[6] ?? null, 7: a.getAttribute('parentheses') === 'yes' ? 2 : a.getAttribute('cautionary') === 'yes' ? 1 : 0 }) : f; };
 export function ausXML(text, name = '', felder = null) {
   const doc = new DOMParser().parseFromString(text, 'application/xml'); if (doc.querySelector('parsererror')) throw new Error('Die Datei ist beschädigt.');
   const wurzel = doc.documentElement; if (wurzel.nodeName !== 'score-partwise') throw new Error(wurzel.nodeName === 'score-timewise' ? 'Diese MusicXML-Art (timewise) geht noch nicht.' : 'Das ist keine MusicXML-Datei.');
@@ -182,12 +184,12 @@ export function ausXML(text, name = '', felder = null) {
         else if (e.nodeName === 'note') {
           if (e.querySelector('grace')) { weg.vorschlag++; continue; } if (e.querySelector('cue')) continue;
           const chord = !!e.querySelector('chord'), p = e.querySelector('pitch'), d = +q(e, 'duration') / div * PPQ, sy = klemm((+q(e, 'staff') || 1) - 1, 0, anz - 1), vo = q(e, 'voice') || '1', n = p ? [NAMEN.indexOf(q(p, 'step')), Math.round(+q(p, 'alter')) || 0, +q(p, 'octave')] : null; if (n && e.querySelector('tie[type=start]')) n[3] = 1;
-          const feld = felder?.get((e.getAttribute('id') || '').replace(/-b$/, '')) || null; if (chord && letzte) { if (n && !letzte.n.some(q => midi(q) === midi(n))) { letzte.n.push(n); if (felder) letzte.b.push(feld); } if (!felder) bogenAn(e, letzte, boegen); continue; }
+          const feld = felder?.get((e.getAttribute('id') || '').replace(/-b$/, '')) || null; if (chord && letzte) { if (n && !letzte.n.some(q => midi(q) === midi(n))) { letzte.n.push(n); if (felder) letzte.b.push(mitZeichen(e, feld)); } if (!felder) bogenAn(e, letzte, boegen); continue; }
           let typ = TN.indexOf(q(e, 'type')); const ev = { typ, n: n ? [n] : [] }, punkte = e.querySelectorAll('dot').length; if (punkte) ev.p = Math.min(2, punkte); const tm = e.querySelector('time-modification'); if (tm) ev.tu = [+q(tm, 'actual-notes') || 3, +q(tm, 'normal-notes') || 2];
           if (typ < 0) { if (!n) Object.assign(ev, { leer: 1, ganz: 1, d: Math.round(d) }); else ev.typ = klemm(Math.round(Math.log2(3840 / d)), 0, 6); }
           if (e.querySelector('rest[measure=yes]')) Object.assign(ev, { leer: 1, ganz: 1, d: Math.round(d) }); if (!n && e.getAttribute('print-object') === 'no') Object.assign(ev, { leer: 1, ganz: 0, d: Math.round(d) });
           if (e.querySelector('unpitched')) Object.assign(ev, { leer: 1, d: Math.round(d) }); for (const f of e.querySelectorAll('fermata')) ev.fe = (ev.fe || 0) | (f.getAttribute('type') === 'inverted' ? 2 : 1); for (const [k, a] of [['st', 'staccato,staccatissimo'], ['te', 'tenuto'], ['ak', 'accent'], ['ma', 'strong-accent']]) { const z = e.querySelector(a); if (z) { ev[k] = 1; const wo = z.getAttribute('placement'); if (wo) ev.as = wo === 'below' ? 2 : 1; } } if (!felder) bogenAn(e, ev, boegen);
-          if (felder) ev.b = [feld]; if (!ev.leer && Math.abs(dauer(ev) - d) > 3) ev.echt = Math.round(d);
+          if (felder) ev.b = [mitZeichen(e, feld)]; if (!ev.leer && Math.abs(dauer(ev) - d) > 3) ev.echt = Math.round(d);
           const ly = [...e.children].filter(x => x.nodeName === 'lyric'); if (ly.length) { ev.t = ly.slice(0, 4).map(x => [...x.children].filter(y => y.nodeName === 'text').map(y => y.textContent).join(' ')); const tv = ly.slice(0, 4).map(x => /begin|middle/.test(q(x, 'syllabic'))); ev.tr = tv[0]; if (tv.length > 1) ev.tv = tv; }
           const k = stimmen[sy]; if (!k.has(vo)) k.set(vo, []); k.get(vo).push({ t: Math.round(jetzt), d: Math.round(d), ev }); letzte = ev; jetzt += d; ende = Math.max(ende, jetzt);
         }

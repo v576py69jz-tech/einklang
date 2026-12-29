@@ -54,13 +54,21 @@ function strichart(bild, box, st, art) {
 	}
 	return stimmen.double === stimmen.final ? art : stimmen.double > stimmen.final ? "double" : "final";
 }
+/* Ein Wiederholungszeichen hat zwei Punkte in den mittleren Zwischenräumen, rechts oder links vom Strich */
+function wiederholt(bild, box, st, anfang) {
+	const { data, width: B } = bild, sp = st.sp, hell = (x, y) => data[Math.round(y) * B + Math.round(x)] ?? 255, voll = (x, y) => { let n = 0; for (const [a, b] of [[0, 0], [-0.13, 0], [0.13, 0], [0, -0.13], [0, 0.13]]) if (hell(x + a * sp, y + b * sp) < 150) n++; return n > 3; }, h = (st.y1 - st.y0) / 4;
+	const m = (box[0] + box[2]) / 2, von = anfang ? m - 0.6 * sp : box[0] - 1.6 * sp, bis = anfang ? box[2] + 1.6 * sp : m + 0.6 * sp;
+	for (let x = von; x <= bis; x += sp * 0.08) for (const d of [-0.15, 0, 0.15]) { const y = (k) => st.y0 + (k + 0.5) * h + d * sp; if ([1, 2].every((k) => voll(x, y(k)) && hell(x - 0.42 * sp, y(k)) > 150 && hell(x + 0.42 * sp, y(k)) > 150) && !voll(x, y(0)) && !voll(x, y(3)) && hell(x - 0.42 * sp, y(1.25)) > 150 && hell(x + 0.42 * sp, y(1.75)) > 150) return true; }
+	return false;
+}
 /* Bögen, Betonungen, Fermaten und Taktstriche mit ihrem Ort. kurven: Was als Haltebogen geschrieben ist, trägt halte. */
 function zeichen({ layout: L, tok }, bild, geschrieben) {
-	const kurven = [], marken = [], striche = [], halte = new Set(geschrieben.filter((q) => q.kind === "tie").map((q) => q.box.join()));
+	const kurven = [], marken = [], striche = [], vorn = [], halte = new Set(geschrieben.filter((q) => q.kind === "tie").map((q) => q.box.join()));
 	for (const s of L.syms) {
 		const r = tok.get(s.i);
 		if (!r || r.real.p < 0.5 || s.staff < 0) continue;
 		const c = r.cls.v, box = s.box.map(Number), basis = { box, staff: s.staff, bar: s.bar, p: r.real.p * r.cls.p }, sp = L.staves[s.staff].sp;
+		if (/^(clef|keySig|meterSig)_/.test(c)) vorn.push({ art: c.split("_")[0], box, staff: s.staff, bar: s.bar });
 		if (c === "curve") kurven.push({ ...basis, halte: halte.has(box.join()), form: bild?.data ? bogen(bild, box, sp, L.staves[s.staff]) : null });
 		else if (c === "fermata") marken.push({ ...basis, art: "fermate", seite: r.seite || (s.cy > (L.staves[s.staff].y0 + L.staves[s.staff].y1) / 2 ? 2 : 1) });
 		else if (/^artic_/.test(c)) marken.push({ ...basis, art: c.slice(6) });
@@ -75,7 +83,7 @@ function zeichen({ layout: L, tok }, bild, geschrieben) {
 	/* Läuft ein Bogen in die nächste Zeile, fehlt dem Modell oft sein Anfang. Am rechten Rand des Systems davor wird nachgesehen. */
 	const rand = [];
 	if (bild?.data) for (const st of L.staves.keys()) { const q = L.staves[st], sp = q.sp; for (const oben of [true, false]) for (const x of [q.x1 - 2.4 * sp, q.x1 - 1.2 * sp]) { const f = bogenVomRand(bild, Math.round(x), oben ? q.y0 - 4 * sp : q.y1 + 0.3 * sp, oben ? q.y0 - 0.3 * sp : q.y1 + 4 * sp, sp, q.x0 + 5 * sp, oben); if (f) { rand.push({ staff: st, oben, x: f.x, y: f.y }); break; } } }
-	return { kurven, marken, striche, rand };
+	return { kurven, marken, striche, rand, vorn };
 }
 export function ausLesung(reading, page, bild) {
 	const L = reading.layout;
@@ -84,6 +92,8 @@ export function ausLesung(reading, page, bild) {
 	const erste = L.systems[0]?.staves.map((k) => L.staves[k].bars[0]);
 	const gedruckt = erste?.length && L.syms.some((s) => s.bar === 0 && L.systems[0].staves.includes(s.staff) && reading.tok.get(s.i)?.real.p >= 0.5 && String(reading.tok.get(s.i).cls.v).startsWith("meterSig"));
 	if (page > 0 && letzterTakt && !gedruckt) reading.takt = letzterTakt;
+	/* Eine dicke Klammer am Zeilenanfang sieht dem Wiederholungszeichen ähnlich. Ohne Punkte ist es keins. */
+	if (bild?.data) for (const y of L.systems) { const l = L.syms.filter((q) => y.staves.includes(q.staff) && /^barLine_repeat_(start|end)$/.test(reading.tok.get(q.i)?.cls.v || "")), art = (q) => reading.tok.get(q.i).cls.v; for (const q of l) { const gleich = l.filter((o) => art(o) === art(q) && Math.abs(Number(o.cx) - Number(q.cx)) < L.staves[q.staff].sp * 2); q.punkte = gleich.some((o) => wiederholt(bild, o.box.map(Number), L.staves[o.staff], art(o).endsWith("start"))); } for (const q of l) if (!q.punkte) { const r = reading.tok.get(q.i); r.cls = { ...r.cls, v: "barLine_single" }; } }
 	const fertig = resultOf(reading, new Set(), page), zeiten = [...fertig.musicXml.matchAll(/<beats>(\d+)<\/beats>\s*<beat-type>(\d+)</g)];
 	if (zeiten.length) letzterTakt = `${zeiten.at(-1)[1]}/${zeiten.at(-1)[2]}`;
 	if (bild?.data) for (const [i, g] of sucheGabeln(reading, bild, fertig.symbols.filter((q) => q.family === "hairpin").map((q) => q.box)).entries()) fertig.symbols.push({ id: `p${page}-gabel-${i}`, page, box: g.box, staff: g.staff, system: L.staves[g.staff].system, family: "hairpin", value: g.w, p: 0.9, gefunden: true });

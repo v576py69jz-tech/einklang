@@ -7,6 +7,14 @@ export function tinte({ data, width: B, height: H }) {
   /* Helle Flecken, die ringsum von Schwarz eingeschlossen sind: ein o hat einen, ein ø zwei */
   const loecher = (x0, y0, x1, y1) => { const a = Math.round(x0), o = Math.round(y0), b = Math.round(x1) - a, h = Math.round(y1) - o, da = new Uint8Array(b * h); let n = 0; for (let s = 0; s < b * h; s++) { if (da[s] || dunkel(a + s % b, o + (s / b | 0))) continue; const st = [s]; da[s] = 1; let k = 0, rand = false; while (st.length) { const q = st.pop(), x = q % b, y = q / b | 0; k++; if (!x || !y || x === b - 1 || y === h - 1) rand = true; for (const [u, v] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) { if (u < 0 || v < 0 || u >= b || v >= h) continue; const w = v * b + u; if (!da[w] && !dunkel(a + u, o + v)) { da[w] = 1; st.push(w); } } } if (!rand && k > 5) n++; } return n; };
   return { dunkel, anteil, eng, loecher,
+    /* Eckige Klammern vor den Systemen: ein dicker senkrechter Balken links vom Anfangsstrich. l: [{ x0, y0, y1, sp }] von oben nach unten. Zurück kommen [von, bis]. */
+    klammern(l, genug = .9) {
+      const balken = (x, sp, a, b) => { let da = 0; for (let q = x - 2.4 * sp; q < x - .3 * sp; q++) { let n = 0, g = 0; for (let y = a; y < b; y += 1) { g++; if (dunkel(Math.round(q), Math.round(y))) n++; } if (n > g * genug) { if (++da >= sp * (genug < .9 ? .2 : .28)) return true; } else da = 0; } return false; };
+      /* Weite Lücken in Stücken prüfen, falls das Blatt etwas schief liegt */
+      const lang = (x, sp, a, b) => { for (let y = a; y < b; y += sp * 3) if (!balken(x, sp, y, Math.min(b, y + sp * 3))) return false; return true; }, aus = []; let an = null;
+      l.forEach((s, k) => { if (!lang(s.x0, s.sp, s.y0 + s.sp * .2, s.y1 - s.sp * .2)) { an = null; return; } if (an && lang(s.x0, s.sp, l[k - 1].y1, s.y0)) an[1] = k; else aus.push(an = [k, k]); }); return aus; },
+    /* Läuft der Taktstrich von einem Notensystem bis zum nächsten durch? l wie oben, xe: Orte der Taktstriche */
+    durchgezogen(l, xe) { return l.slice(1).map((u, k) => { const o = l[k], sp = o.sp; let ja = 0; for (const x of xe) { let da = false; for (let q = Math.round(x - .7 * sp); q <= x + .5 * sp && !da; q++) { let n = 0, g = 0; for (let y = o.y1 + .4 * sp; y < u.y0 - .4 * sp; y++) { g++; if (dunkel(q, Math.round(y))) n++; } da = g > 2 && n > g * .9; } if (da) ja++; } return +(ja > xe.length * .5); }); },
     /* Waagerechte Striche mit Schrift darüber und darunter: Akkord über Basston */
     brueche(x0, y0, x1, y1, sp) {
       const aus = []; for (let y = Math.round(y0 + 2 * sp); y < y1 - 1.2 * sp; y++) for (let x = Math.round(x0); x < x1; x++) {

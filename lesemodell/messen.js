@@ -110,6 +110,10 @@ function kreuzOderNicht({ data, width: B }, [x0, y0, x1, y1], st) {
   const zaehl = (von, bis) => { let l = 0, r = 0, n = 0; for (let y = Math.round(von); y < bis; y++) { if (linie(y)) continue; n++; let L = 0, R = 0; for (let x = a; x < b; x++) if (data[y * B + x] < GRENZE) x - a < halb ? L++ : R++; if (L) l++; if (R) r++; } return n < 3 ? null : [l / n, r / n]; }, o = zaehl(y0 + 1, y0 + h * .17), u = zaehl(y1 - h * .17, y1 - 1); if (!o || !u) return null;
   if (o[0] > .8 && o[1] < .2 && u[1] > .8 && u[0] < .2) return 'natural'; if (o[1] > .8 && o[0] < .2 && u[0] > .8 && u[1] < .2) return 'sharp'; return null;
 }
+function beOderNicht({ data, width: B }, [x0, y0, x1, y1], sp) {
+  const l = []; for (let x = Math.round(x0 - 1); x <= x1 + 1; x++) { let an = -1, best = null; for (let y = Math.round(y0 - .3 * sp); y <= y1 + .3 * sp; y++) { const d = data[y * B + x] < GRENZE; if (d && an < 0) an = y; if ((!d || y + 1 > y1 + .3 * sp) && an >= 0) { if (!best || y - an > best[1] - best[0]) best = [an, y]; an = -1; } } if (!best || best[1] - best[0] < 1.55 * sp) continue; const v = l.at(-1); if (v && x - v.x1 < 2) { v.x1 = x; v.o = Math.min(v.o, best[0]); v.u = Math.max(v.u, best[1]); } else l.push({ x0: x, x1: x, o: best[0], u: best[1] }); }
+  if (l.length === 1 && l[0].x1 - l[0].x0 < .35 * sp) return 'flat'; if (l.length === 2 && l[1].x0 - l[0].x0 > .35 * sp && l[1].x0 - l[0].x0 < 1.1 * sp && l[1].u - l[0].u > .25 * sp && l[1].o - l[0].o > .25 * sp) return 'natural'; if (l.length === 2 && l[1].x0 - l[0].x0 > .3 * sp && l[1].x0 - l[0].x0 < 1.1 * sp && l[0].o - l[1].o > .1 * sp) return 'sharp'; return null;
+}
 /* Liegt zwischen diesen beiden Noten irgendwo ein dünner Strich, der keine Notenlinie ist? */
 const spur = (L, { data, width: B, height: H }) => (a, z) => {
   const st = L.staves[a.staff], sp = st.sp, x0 = a.box[2] + .7 * sp, x1 = z.box[0] - .7 * sp, cy = a.cy; if (x1 - x0 < sp) return true;
@@ -126,6 +130,8 @@ export function messeNach(rd, bild) {
   }
   /* Kreuz oder Auflösungszeichen: Beim Auflösungszeichen ragt oben nur der linke und unten nur der rechte Strich heraus, beim Kreuz ist es umgekehrt. */
   for (const s of L.syms) { const r = tok.get(s.i), c = r?.cls.v; if (s.staff < 0 || !(r?.real.p >= .5) || c !== 'accid_sharp' && c !== 'accid_natural') continue; const w = kreuzOderNicht(bild, s.box, L.staves[s.staff]); if (w && 'accid_' + w !== c) { r.cls = { ...r.cls, v: 'accid_' + w, war: c }; } }
+  /* Be oder Auflösungszeichen: Das Be hat einen langen Strich, das Auflösungszeichen zwei, der rechte reicht tiefer. In Klammern verwechselt das Modell sie. */
+  for (const s of L.syms) { const r = tok.get(s.i), c = r?.cls.v; if (s.staff < 0 || !(r?.real.p >= .5) || !/^accid_(flat|natural|sharp)$/.test(c) || c === 'accid_sharp' && s.box[2] - s.box[0] < 1.38 * L.staves[s.staff].sp || c !== 'accid_sharp' && r.cls.p > .9 && (!r.cls.det || r.cls.det === c)) continue; const w = beOderNicht(bild, s.box.map(Number), L.staves[s.staff].sp); if (w && 'accid_' + w !== c) r.cls = { ...r.cls, v: 'accid_' + w, war: c }; }
   const da = sucheVorzeichen({ layout: L, tok }, bild);
   for (const s of L.syms) {
     const r = tok.get(s.i); if (!r || r.real.p < .5 || s.staff < 0) continue; const c = r.cls.v, st = L.staves[s.staff], sp = st.sp, draussen = s.box[1] > st.y1 - .1 * sp || s.box[3] < st.y0 + .1 * sp, setz = v => { r.cls = { ...r.cls, v, war: c }; };

@@ -691,6 +691,7 @@ function events(rd, staff, bar, clef, key) {
 	return [evs, dirs, marks];
 }
 
+const KLAMMER_ART = { natural: 1, flat: 1, sharp: 1 };
 function decodeAlters(rd, syms, evs, sp, key = 0) {
 	const L = rd.layout;
 	const heads = evs.filter((e) => e.kind === "note" && !e.unpitched);
@@ -715,6 +716,8 @@ function decodeAlters(rd, syms, evs, sp, key = 0) {
 					// Einklang: Zeichen in Klammern erinnern nur daran, was ohnehin gilt.
 					// Das Modell hält ein eingeklammertes Auflösungszeichen oft für ein Kreuz.
 					kind === "sharp" && s.box[2] - s.box[0] > 1.38 * sp ? "klammer" : kind,
+					s.box[2] - s.box[0] > 1.5 * sp && kind in KLAMMER_ART,
+					gap < 1.6 * sp && !L.syms.some((o) => o.staff === s.staff && clsOf(rd, o.i).startsWith("keySig") && o.box[0] < s.box[2] && s.box[0] - o.box[2] < sp),
 				]);
 			}
 		}
@@ -722,12 +725,12 @@ function decodeAlters(rd, syms, evs, sp, key = 0) {
 	pairs.sort(cmpTuple);
 	const glyph = new Map();
 	const used = new Set();
-	for (const [, gi, ei, alt, kind] of pairs) {
+	for (const [, gi, ei, alt, kind, inKlammer, nah] of pairs) {
 		if (used.has(gi) || glyph.has(ei)) {
 			continue;
 		}
 		used.add(gi);
-		glyph.set(ei, [alt, kind]);
+		glyph.set(ei, [alt, kind, inKlammer, nah]);
 	}
 	// alterations set by hand act as a glyph written before the note ("key":
 	// as the key signature, whatever glyph was read)
@@ -748,10 +751,11 @@ function decodeAlters(rd, syms, evs, sp, key = 0) {
 		let kind = null;
 		let rule;
 		if (glyph.has(e.si)) {
-			[rule, kind] = glyph.get(e.si);
+			[rule, kind, e.klammer, e.nah] = glyph.get(e.si);
 			if (kind === "klammer") {
 				rule = held.get(line) ?? keyAlter(e.step, key);
-				kind = null;
+				kind = rule === 0 ? "natural" : rule === 1 ? "sharp" : rule === -1 ? "flat" : null;
+				e.klammer = true;
 				e.alter = rule;
 			}
 			held.set(line, rule);
@@ -2145,7 +2149,7 @@ function note(meas, e, dur, voice, staffNo, wholeRest = false) {
 		}
 	}
 	if (e.accidental) {
-		ne.sub("accidental", e.accidental);
+		ne.sub("accidental", e.accidental, e.klammer ? { parentheses: "yes" } : e.nah ? { cautionary: "yes" } : {});
 	}
 	if (e.tup !== "none" && e.tup !== "other" && e.grace === "none") {
 		const [a, n] = e.tup.split("/");
