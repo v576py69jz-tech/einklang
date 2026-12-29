@@ -29,6 +29,7 @@ const ALIGN_TOL_SP = 2.0;
 const ALIGN_FRAC = 0.7;
 const ASSIGN_MAX_SP = 10.0;
 const EMPTY_BAR_MAX_SP = 4.0;
+const MUSIK = new Set(["note", "rest", "mRest", "multiRest", "mRpt", "multiRpt"]);
 const INK_LINK = 0.85;
 const INK_SPLIT = 0.4;
 const STAFF_PAPER_TOL = 0.04;
@@ -451,6 +452,35 @@ function leftSpan(a, b, pageLeft, lines = false) {
 	];
 }
 
+// Einklang: Falten, Schatten, Blattkanten und Körnung sehen auf Fotos auch wie ein senkrechter Strich aus. Nur am echten
+// Strich eines Systems fangen rechts die Notenlinien beider Systeme an, und links davon ist keine.
+function linienAb(mask, st, x) {
+	const { data, width: W, height: H } = mask, sp = (st.y1 - st.y0) / 4, r = Math.max(1, Math.round(sp * 0.16));
+	const voll = (xa, xb, y) => { let n = 0, g = 0; for (let q = Math.round(xa); q <= xb; q++) { g++; if (q < 0 || q >= W) continue; for (let d = -r; d <= r; d++) { const z = Math.round(y) + d; if (z >= 0 && z < H && data[z * W + q]) { n++; break; } } } return n / g; };
+	for (let o = -1; o <= 1.01; o += 0.125) {
+		let re = 0, li = 0, luft = 0;
+		for (let k = 0; k < 5; k++) {
+			const y = st.y0 + (k + o) * sp;
+			if (voll(x + 0.9 * sp, x + 2.3 * sp, y) > 0.7) re++;
+			if (voll(x - 2.6 * sp, x - 1.3 * sp, y) > 0.6) li++;
+			if (k < 4 && voll(x + 0.3 * sp, x + 0.9 * sp, y + sp / 2) < 0.75) luft++;
+		}
+		if (re >= 4 && li <= 1 && luft >= 2) return true;
+	}
+	return false;
+}
+export function systemstrich(mask, a, b, xa, xb) {
+	const { data, width: W } = mask, y0 = Math.round(a.y1 + 1), y1 = Math.min(mask.height, Math.round(b.y0 - 1)), h = y1 - y0, weit = Math.min(10, Math.floor(h * 0.07));
+	if (h < 2) return 0;
+	let best = 0;
+	for (let x = Math.max(0, Math.round(xa)); x <= Math.min(W - 1, xb); x += 2) for (let d = -weit; d <= weit; d += 2) {
+		let n = 0;
+		for (let y = y0; y < y1; y++) { const m = Math.round(x + d * ((y - y0) / h - 0.5)); for (let q = Math.max(0, m - 2); q <= Math.min(W - 1, m + 2); q++) if (data[y * W + q]) { n++; break; } if (n + y1 - y < INK_LINK * h) break; }
+		if (n / h >= INK_LINK && n / h > best && linienAb(mask, a, x - d / 2) && linienAb(mask, b, x + d / 2)) best = n / h;
+	}
+	return best;
+}
+
 function inkLinks(mask, syms, a, b, pageLeft) {
 	const sp = (a.sp + b.sp) / 2;
 	const y0 = a.y1 + 1;
@@ -460,6 +490,7 @@ function inkLinks(mask, syms, a, b, pageLeft) {
 	for (let x = Math.max(0, lo); x <= hi; x += 2) {
 		left = Math.max(left, inkRun(mask, x, y0, y1));
 	}
+	const strich = systemstrich(mask, a, b, lo, Math.min(a.x0, b.x0) + 25 * sp);
 	const lines = syms.filter(
 		(s) =>
 			s.fam === "barLine" &&
@@ -474,7 +505,7 @@ function inkLinks(mask, syms, a, b, pageLeft) {
 		? lines.filter((s) => inkRun(mask, s.cx, y0, y1) >= INK_LINK).length /
 			lines.length
 		: 0;
-	return [left, bars];
+	return [left, bars, strich];
 }
 
 function paleLine(levels, paper, darkLevel, a, b, pageLeft) {
@@ -524,6 +555,23 @@ function openingLine(mask, a, b, pageLeft) {
 	return best;
 }
 
+// Einklang: Ist ein Teil der Verbindungen sicher, verraten ihre Abstände den Rest. Innerhalb eines Systems stehen die
+// Notensysteme enger als zwischen zwei Zeilen. So überstehen einzelne verdeckte oder vorgetäuschte Striche die Prüfung.
+function nachAbstand(decided, funde) {
+	const fest = funde.filter((f) => f.fest).map((f) => f.luecke).sort((p, q) => p - q);
+	if (fest.length < 2) return;
+	const weit = fest[fest.length - 1], groesse = (l) => { let m = 1, n = 1; for (const x of l) { n = x ? n + 1 : 1; m = Math.max(m, n); } return m; };
+	funde.forEach((f, i) => { if (!f.fest && decided[i] && f.luecke > 1.25 * weit) decided[i] = false; });
+	const hoechstens = groesse(funde.map((f) => f.fest));
+	funde.forEach((f, i) => {
+		if (decided[i] || f.luecke < 2 || f.luecke > 1.12 * fest[fest.length >> 1]) return;
+		const andere = funde.filter((g, j) => j !== i && !decided[j] && g.luecke > 1.12 * fest[fest.length >> 1]).map((g) => g.luecke);
+		if (!andere.length || f.luecke > 0.75 * Math.min(...andere)) return;
+		const probe = [...decided]; probe[i] = true;
+		if (groesse(probe) <= hoechstens) decided[i] = true;
+	});
+}
+
 function buildSystems(syms, staves, mask, ink, levels, linksModel, forced) {
 	let decided = null;
 	if (linksModel && staves.length > 1) {
@@ -565,12 +613,13 @@ function buildSystems(syms, staves, mask, ink, levels, linksModel, forced) {
 	if (mask && staves.length > 1) {
 		const pageLeft = Math.min(...staves.map((st) => st.x0));
 		let tone = null;
+		const funde = [];
 		for (let k = 1; k < staves.length; k++) {
 			const a = staves[k - 1];
 			const b = staves[k];
-			const [left, bars] = inkLinks(mask, syms, a, b, pageLeft);
+			const [left, bars, strich] = inkLinks(mask, syms, a, b, pageLeft);
 			let line = 0;
-			if (left < INK_LINK && bars < 0.5) {
+			if (strich < INK_LINK && bars < 0.5) {
 				line = openingLine(mask, a, b, pageLeft);
 				if (line < INK_LINK && levels) {
 					tone ??= [
@@ -583,14 +632,17 @@ function buildSystems(syms, staves, mask, ink, levels, linksModel, forced) {
 					);
 				}
 			}
-			if (left >= INK_LINK || line >= INK_LINK || bars >= 0.5) {
+			// Ein Strich, an dem keine Notenlinien hängen, entscheidet nichts. Dann gelten Klammer und Taktstriche.
+			funde.push({ fest: strich >= 0.95 || bars >= 0.5, strich, luecke: (b.y0 - a.y1) / ((a.sp + b.sp) / 2) });
+			if (strich >= INK_LINK || bars >= 0.5) {
 				decided[k - 1] = true;
-			} else if (left < INK_SPLIT && bars < 0.1) {
+			} else if (left < INK_SPLIT && line < INK_LINK && bars < 0.1) {
 				decided[k - 1] = false;
 			} else if (braced(syms, a, b)) {
 				decided[k - 1] = true;
 			}
 		}
+		nachAbstand(decided, funde);
 	}
 	const systems = [];
 	staves.forEach((st, k) => {
@@ -697,6 +749,12 @@ function jointBars(syms, staves, sy, mask) {
 		}
 	}
 	const xs = [left, ...cuts, right];
+	// Einklang: Schmale Stücke ohne eine einzige Note sind kein Takt (Klammer am Anfang, Schlussstrich)
+	const musik = syms.filter((m) => MUSIK.has(m.fam) && m.p >= 0.4 && S[0].y0 - 4 * sp <= m.cy && m.cy <= S[S.length - 1].y1 + 4 * sp);
+	const leer = (a, b) => !musik.some((m) => a <= m.cx && m.cx <= b);
+	while (xs.length > 2 && xs[xs.length - 1] - xs[xs.length - 2] < EMPTY_BAR_MAX_SP * sp && leer(xs[xs.length - 2], xs[xs.length - 1])) xs.splice(xs.length - 2, 1);
+	while (xs.length > 2 && xs[1] - xs[0] < 9 * sp && leer(xs[0], xs[1])) xs.splice(1, 1);
+	for (let k = 1; k < xs.length - 2; ) if (xs[k + 1] - xs[k] < EMPTY_BAR_MAX_SP * sp && leer(xs[k], xs[k + 1])) xs.splice(k, 2, (xs[k] + xs[k + 1]) / 2); else k++;
 	for (const st of S) {
 		const old = st.bars.map((i) => syms[i]);
 		const fresh = [];
@@ -904,6 +962,10 @@ function inkStavesFrom(page, syms) {
 					n.cx <= st.x1,
 			).length >= 2,
 	);
+	// Einklang: Zwei Systeme können nicht aneinanderstoßen. Das mit weniger Noten ist ein Trugbild.
+	const gewicht = (st) => notes.filter((n) => st.y0 - 2 * st.sp <= n.cy && n.cy <= st.y1 + 2 * st.sp).length + st.bars.filter((i) => syms[i].p >= 0.5).length * 3;
+	staves.sort((a, b) => a.mid - b.mid);
+	for (let k = 1; k < staves.length; k++) if (staves[k].y0 - staves[k - 1].y1 < 1.2 * staves[k].sp) staves.splice(gewicht(staves[k]) < gewicht(staves[k - 1]) ? k : k - 1, 1), k--;
 	if (!staves.length) {
 		return null;
 	}

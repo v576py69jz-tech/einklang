@@ -275,8 +275,15 @@ function bracedPairs(L, sy, braces) {
 }
 
 function openingClef(rd, k) {
-	const bars = rd.layout.staves[k].bars;
+	const st = rd.layout.staves[k];
+	const bars = st.bars;
 	const r = bars.length ? rd.tok.get(bars[0]) : undefined;
+	// Einklang: Der Schlüssel, der wirklich am Zeilenanfang steht, geht vor
+	const da = rd.layout.syms.filter((s) => s.staff === k && real(rd, s.i) && fam(clsOf(rd, s.i)) === "clef" && rd.tok.get(s.i).cls.p > 0.9 && s.box[0] < st.x0 + 5 * st.sp).sort((a, b) => a.box[0] - b.box[0])[0];
+	const v = da && clefOfCls(clsOf(rd, da.i));
+	if (v && v !== "other" && r && "clef" in r && String(r.clef.v)[0] !== v[0]) {
+		return v;
+	}
 	return r && "clef" in r ? r.clef.v : null;
 }
 
@@ -424,6 +431,16 @@ function barState(rd, staff, bar, prev) {
 			}
 		}
 	}
+	// Einklang: Der Schlüssel gilt, bis ein anderer gedruckt steht
+	const cl = bar === 0 ? openingClef(rd, staff) : null;
+	if (cl) {
+		state.clef = cl;
+	} else if (bar > 0 && prev.clef) {
+		const hier = rd.layout.syms.filter((s) => s.staff === staff && s.bar === bar && real(rd, s.i));
+		const x = Math.min(...hier.filter((s) => ["note", "rest"].includes(fam(clsOf(rd, s.i)))).map((s) => Number(s.cx)));
+		const neu = hier.filter((s) => fam(clsOf(rd, s.i)) === "clef" && s.cx < x && clefOfCls(clsOf(rd, s.i)) !== "other").sort((a, b) => a.cx - b.cx).at(-1);
+		state.clef = neu ? clefOfCls(clsOf(rd, neu.i)) : prev.clef;
+	}
 	if (rd.tonarten?.has(`${staff}:${bar}`)) state.key = rd.tonarten.get(`${staff}:${bar}`);
 	else state.wert = vorzeichnung(rd, staff, bar, prev, state, r?.key);
 	return state;
@@ -557,12 +574,13 @@ function events(rd, staff, bar, clef, key) {
 			}
 			const [step, octv] = pitch(cur, r.pos.v);
 			const alt = r.alter.v === "key" ? keyAlter(step, key) : r.alter.v;
-			const stemDir = s.attrs.stem_dir;
+			// Einklang: Der am Bild gemessene Hals zählt mehr als der vermutete (siehe messen.js)
+			const stemDir = r.hals || s.attrs.stem_dir;
 			evs.push(
 				event({
 					x: s.cx,
 					kind: "note",
-					typ: typeOf(c),
+					typ: typeOf(stemDir === "both" && r.typAuf ? r.typAuf : c),
 					dots: r.dots.v,
 					voice: r.voice.v,
 					chord: (r.chord ?? 0) > 0.5,
@@ -577,6 +595,7 @@ function events(rd, staff, bar, clef, key) {
 					si: s.i,
 					stem: stemDir === "up" || stemDir === "down" ? stemDir : "",
 					beide: stemDir === "both", // Einklang: ein Kopf mit zwei Hälsen gehört zwei Stimmen
+					typAb: stemDir === "both" && r.typAb ? typeOf(r.typAb) : null, // und jede hat ihren eigenen Wert
 					onset: r.onset ?? null,
 					onsetP: r.onset_p ?? 0,
 					dist: dists(r),
@@ -750,7 +769,7 @@ function decodeAlters(rd, syms, evs, sp, key = 0) {
 			e.alter = rule;
 			continue;
 		}
-		if (rule !== e.alter && (rd.tok.get(e.si).alter.p ?? 0) < ALTER_KEEP_P) {
+		if (rule !== e.alter) {
 			e.alter = rule;
 		}
 		if (kind !== null && ACCID_ALTER[kind] === e.alter && kind in ACCID_XML) {
@@ -949,6 +968,7 @@ export function decodeRhythm(order, strict = false, barLen = null) {
 
 // ------------------------------------------------------------------ Einklang
 const G48 = 48;
+const ZWEIT = 1e6; // die Unterstimme eines Kopfes mit zwei Hälsen
 const in48 = (q) => Math.round(q.valueOf() * G48);
 /** Die Takte einer Spalte über alle Systeme der Zeile, gemeinsam gerechnet. */
 function gemeinsam(rd, sy, c, barLen) {
@@ -984,6 +1004,13 @@ function gemeinsam(rd, sy, c, barLen) {
 					if (d % 2 === 0) {
 						alt.push([d / 2, 4.4]);
 					}
+				}
+				if (e.beide && e.typAb && e.typAb !== e.typ) {
+					const d2 = in48(duration(e.typAb, e.dots, e.tup));
+					const punkt = (typ) => [in48(duration(typ, e.dots ? 0 : 1, e.tup)), 0.9];
+					items.push({ si: e.si + ZWEIT, staff, x: e.x, pos: rd.tok.get(e.si).pos?.v ?? 0, sp, dur: d2, alt: [punkt(e.typAb)], dist: null, rest: false, stem: "down" });
+					alt.length = 0;
+					alt.push(punkt(e.typ));
 				}
 				items.push({ si: e.si, staff, x: e.x, pos: rd.tok.get(e.si).pos?.v ?? 0, sp, dur: d, alt, dist: e.dist, rest: e.kind === "rest", stem: L.syms[e.si].attrs.stem_dir });
 			}
@@ -1084,13 +1111,16 @@ function stimmenNachHals(evs, rd) {
 				if (p.length === 1 && !n.length) {
 					v = frei[1] <= on + 1e-6 ? 1 : 2;
 				}
+				if (taktpause) {
+					v = 2;
+				}
 				e.voice = v;
 			});
 		}
 		for (const e of l) {
 			frei[e.voice] = Math.max(frei[e.voice], ende(e));
 			if (e.beide) {
-				frei[2] = Math.max(frei[2], ende(e));
+				frei[2] = Math.max(frei[2], e.onset + (e.dur48b ?? e.dur48) / G48);
 			}
 		}
 		// gleiche Stimme, gleicher Beginn: ein Akkord
@@ -1123,6 +1153,7 @@ function voicesFest(evs, rd, zeit, barLen) {
 		if (zeit.on.has(e.si)) {
 			e.onset = zeit.on.get(e.si) / G48;
 			e.dur48 = zeit.dur.get(e.si);
+			e.dur48b = zeit.dur.get(e.si + ZWEIT) ?? null;
 		} else {
 			e.dur48 = 0;
 		}
@@ -1130,7 +1161,12 @@ function voicesFest(evs, rd, zeit, barLen) {
 	const klar = evs.filter((e) => e.kind === "mrest" || e.grace !== "none" || e.onset !== null);
 	stimmenNachHals(klar.filter((e) => e.grace === "none"), rd);
 	// Gemeinsame Köpfe stehen in beiden Stimmen
-	const doppelt = klar.filter((e) => e.beide && e.voice === 1 && e.grace === "none").map((e) => event({ ...e, voice: 2, chord: klar.some((q) => q !== e && q.voice === 2 && q.kind === "note" && q.onset === e.onset), tie: false, marks: [], pre: [], post: [], geteilt: true, stem: "down" }));
+	const doppelt = klar.filter((e) => e.beide && e.voice === 1 && e.grace === "none").map((e) => event({ ...e, voice: 2, chord: klar.some((q) => q !== e && q.voice === 2 && q.kind === "note" && q.onset === e.onset), tie: false, marks: [], pre: [], post: [], geteilt: true, stem: "down", ...(e.dur48b ? { dur48: e.dur48b, typ: e.typAb, dots: fitValue(new Fraction(e.dur48b, G48))?.[1] ?? 0 } : {}) }));
+	for (const e of klar) {
+		if (e.dur48b && !e.geteilt) {
+			e.dots = fitValue(new Fraction(e.dur48, G48))?.[1] ?? 0;
+		}
+	}
 	klar.push(...doppelt);
 	const alle = [...new Set([...zeit.on.values()])].sort((a, b) => a - b);
 	const vs = new Map();
@@ -1388,6 +1424,10 @@ function drawnTies(rd, pairs, curveOf = new Map()) {
 		const slur = curves.some(
 			(c) => !used.has(c.i) && c.staff === a.staff && beside(c, a, 1.5),
 		);
+		// Einklang: Zwischen weit entfernten Noten muss auch etwas gedruckt sein
+		if (far && nxt && L.staves[z.staff].system === L.staves[a.staff].system && rd.spur && !rd.spur(a, z)) {
+			return;
+		}
 		if (!(far && !nxt) && !slur) {
 			kept.add(n);
 		}

@@ -39,7 +39,8 @@ const REAL = 0.5; // a reading's real probability from which it is kept
  * `anchors`, [x, y of the middle line] by each note read on it.
  */
 export function stavesOf({ layout, tok }) {
-	const staves = layout.staves.map(({ x0, x1, y0, y1, sp }) => ({
+	const staves = layout.staves.map(({ x0, x1, y0, y1, sp, system }) => ({
+		system, // Einklang
 		x0,
 		x1,
 		y0,
